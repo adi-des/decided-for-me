@@ -17,7 +17,10 @@ import {
   Utensils,
   ChevronRight,
   Search,
-  ExternalLink
+  ExternalLink,
+  Radar,
+  Locate,
+  Import
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
@@ -33,6 +36,7 @@ import { useToast } from "@/components/ui/use-toast"
 import { Skeleton } from "@/components/ui/skeleton"
 import GooglePlacesInput from "@/components/google-places-input"
 import { getAddressFromCoordinates } from "@/lib/google-maps"
+import { Spinner } from "@/components/ui/spinner" // if it doesn't work try "/ui/spinner" as location
 
 const formSchema = z.object({
   location: z.string().min(2, {
@@ -52,14 +56,37 @@ export default function RestaurantRandomizer() {
   const [dislikedRestaurants, setDislikedRestaurants] = useState<string[]>([])
   const [showResults, setShowResults] = useState(false)
   const { toast } = useToast()
+  const [isLoadingTryAnother, setIsLoadingTryAnother] = useState(false)
+
+  const handleTryAnother = () => {
+    setIsLoadingTryAnother(true); // Start loading animation
+    
+    setTimeout(() => {
+      // After 3 seconds, get a new random restaurant
+      if (restaurants.length === 0) {
+        toast({
+          title: "No restaurants found",
+          description: "Try adjusting your filters to find more options.",
+          variant: "destructive",
+        });
+      } else {
+        // Filter out disliked restaurants if possible
+        const filteredList = restaurants.filter((r) => !dislikedRestaurants.includes(r.id));
+        const list = filteredList.length > 0 ? filteredList : restaurants;
+        const randomIndex = Math.floor(Math.random() * list.length);
+        setCurrentRestaurant(list[randomIndex]);
+      }
+      setIsLoadingTryAnother(false); // Stop loading animation
+    }, 2000); // 2 seconds delay
+  };
 
   const form = useForm<z.infer<typeof formSchema>>({
     resolver: zodResolver(formSchema),
     defaultValues: {
       location: "",
-      maxDistance: 10,
-      minRating: 3,
-      priceRange: [1, 2, 3],
+      maxDistance: 1,
+      minRating: 4,
+      priceRange: [1, 2],
     },
   })
 
@@ -336,7 +363,7 @@ export default function RestaurantRandomizer() {
                               }}
                               className="flex-shrink-0 hover:bg-primary/10 hover:text-primary"
                             >
-                              <Navigation className="h-4 w-4" />
+                              <Locate className="h-4 w-4" />
                             </Button>
                           </div>
                         </FormControl>
@@ -386,7 +413,7 @@ export default function RestaurantRandomizer() {
                         <FormControl>
                           <Slider
                             min={1}
-                            max={5}
+                            max={4.8}
                             step={0.5}
                             value={[field.value]}
                             onValueChange={(value) => field.onChange(value[0])}
@@ -445,7 +472,7 @@ export default function RestaurantRandomizer() {
                       ) : (
                         <>
                           <Utensils className="mr-2 h-4 w-4" />
-                          Find Random Restaurant
+                          Find Restaurant
                         </>
                       )}
                     </span>
@@ -468,7 +495,16 @@ export default function RestaurantRandomizer() {
                 transition={{ duration: 0.5 }}
                 className="flex flex-col gap-6"
               >
-                <Card className="overflow-hidden border-2 border-primary/20">
+                <Card className="overflow-hidden border-2 border-primary/20 relative">
+                  {isLoadingTryAnother && (
+                    <div className="absolute inset-0 bg-background/80 backdrop-blur-sm z-50 flex items-center justify-center">
+                      <div className="flex flex-col items-center gap-4">
+                        <Spinner/> 
+                        <p className="text-sm text-muted-foreground">Finding your next restaurant...</p> 
+                        </div>
+                      </div>
+                  )}
+                  
                   <CardHeader className="bg-muted/50">
                     <CardTitle className="text-2xl font-bold">{currentRestaurant.name}</CardTitle>
                     <div className="flex items-center gap-2 mt-1">
@@ -528,9 +564,11 @@ export default function RestaurantRandomizer() {
 
                   <CardFooter className="flex justify-between border-t bg-muted/30 p-4">
                     <div className="flex gap-2">
-                      <Button variant="outline" onClick={() => getRandomRestaurant()} className="gap-2">
-                        <RefreshCw className="h-4 w-4" />
-                        Try Another
+                      <Button variant="outline" onClick={handleTryAnother} className="gap-2" disabled={isLoadingTryAnother}>
+                          <>
+                            <RefreshCw className="h-4 w-4" />
+                            Try Another
+                          </>
                       </Button>
                       <Button
                         variant="outline"

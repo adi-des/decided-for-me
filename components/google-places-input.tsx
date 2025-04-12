@@ -195,11 +195,13 @@ export default function GooglePlacesInput({
           <span>{error}</span>
         </div>
       )}
+      {/* Commented out for now, just for  UI consistency with Production
       {process.env.NODE_ENV === 'development' && debug && (
         <div className="text-xs text-blue-500 mt-1">
           Debug: {debug}
         </div>
       )}
+      */}
     </div>
   )
 } 

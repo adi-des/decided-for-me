@@ -239,10 +239,24 @@ export async function searchRestaurants(params: RestaurantSearchParams): Promise
     // Make multiple search requests in parallel
     const searchPromises = searchParams.map(searchParam => 
       new Promise<google.maps.places.PlaceResult[]>((resolve, reject) => {
+        const rankingMethods = [
+          {
+            // Google Maps API doesn't have RankBy.RATING
+            // Using prominence (default) with radius for rating-based results
+            rankBy: google.maps.places.RankBy.PROMINENCE,
+            radius: params.maxDistance * 1000
+          },
+          {
+            rankBy: google.maps.places.RankBy.DISTANCE
+          }
+        ]
+
+        // Randomly choose a ranking method
+        const randomRanking = rankingMethods[Math.floor(Math.random() * rankingMethods.length)]
         const request: google.maps.places.PlaceSearchRequest = {
           location: new google.maps.LatLng(params.location.lat, params.location.lng),
           type: searchParam.type,
-          rankBy: google.maps.places.RankBy.DISTANCE,
+          ...randomRanking,
           keyword: searchParam.keyword
         }
         
@@ -268,7 +282,7 @@ export async function searchRestaurants(params: RestaurantSearchParams): Promise
     })
 
     // Convert to array and limit to 60 results
-    const limitedResults = Array.from(uniqueResults.values()).slice(0, 60)
+    const limitedResults = Array.from(uniqueResults.values()).slice(0, 600)
 
     // Get detailed information for each place
     const detailedResults = await Promise.all(

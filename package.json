@@ -9,6 +9,8 @@
     "lint": "next lint"
   },
   "dependencies": {
+    "@amplitude/analytics-browser": "^2.12.2",
+    "@amplitude/plugin-session-replay-browser": "^1.13.9",
     "@emotion/is-prop-valid": "latest",
     "@googlemaps/js-api-loader": "^1.16.8",
     "@hookform/resolvers": "latest",
@@ -50,6 +52,7 @@
     "framer-motion": "latest",
     "input-otp": "1.4.1",
     "lucide-react": "^0.454.0",
+    "mongodb": "^6.15.0",
     "next": "14.2.16",
     "next-themes": "latest",
     "react": "^18",

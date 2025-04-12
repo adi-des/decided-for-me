@@ -3,11 +3,17 @@ import RestaurantRandomizer from "@/components/restaurant-randomizer"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ThemeProvider } from "@/components/theme-provider"
 import { ModeToggle } from "@/components/mode-toggle"
-import DebugConsole from "@/components/debug-console"
 import { Button } from "@/components/ui/button"
 import { Heart, LogIn, UserPlus } from "lucide-react"
+import * as amplitude from '@amplitude/analytics-browser';
+import { sessionReplayPlugin } from '@amplitude/plugin-session-replay-browser';
+
 
 export default function Home() {
+  // Create and Install Session Replay Plugin
+ const sessionReplayTracking = sessionReplayPlugin();
+ amplitude.init('ed45b5039631f42d94ae06695ef51797');
+ amplitude.add(sessionReplayTracking);
   return (
     <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
       <main className="min-h-screen bg-gradient-to-b from-background to-muted/50 py-10 px-4 md:px-6">
@@ -27,6 +33,11 @@ export default function Home() {
                 Sign Up
               </a>
             </Button>
+            <Button variant="outline" size="sm" className="gap-2" asChild>
+              <a href="https://forms.gle/AbDhueJGsPnYRfZm7" target="_blank" rel="noopener noreferrer">
+                Provide Feedback
+              </a>
+            </Button>
           </div>
           <ModeToggle />
         </div>
@@ -44,7 +55,6 @@ export default function Home() {
           <RestaurantRandomizer />
         </Suspense>
       </main>
-      <DebugConsole />
     </ThemeProvider>
   )
 }

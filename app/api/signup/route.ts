@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server"
+import { MongoClient } from "mongodb"
 import { z } from "zod"
 
 // Define validation schema
@@ -7,36 +8,48 @@ const signupSchema = z.object({
   email: z.string().email(),
 })
 
+// MongoDB connection URI
+const uri = process.env.MONGODB_URI || "mongodb://localhost:27017"
+const client = new MongoClient(uri)
+
 export async function POST(request: Request) {
   try {
-    // Parse and validate the request body
     const body = await request.json()
     const validatedData = signupSchema.parse(body)
 
-    // Here you would connect to your database and store the user
-    // Example with a database client (you'd need to implement this)
-    // const db = await connectToDatabase()
-    // await db.collection('users').insertOne({
-    //   name: validatedData.name,
-    //   email: validatedData.email,
-    //   createdAt: new Date(),
-    // })
+    // Connect to MongoDB
+    await client.connect()
+    const database = client.db("restaurant-randomizer")
+    const users = database.collection("users")
 
-    // For now, just log the data
-    console.log("User signup:", validatedData)
+    // Check if user already exists
+    const existingUser = await users.findOne({ email: validatedData.email })
+    if (existingUser) {
+      return NextResponse.json(
+        { message: "User with this email already exists" },
+        { status: 400 }
+      )
+    }
 
-    // Return success response
+    // Insert new user
+    await users.insertOne({
+      name: validatedData.name,
+      email: validatedData.email,
+      createdAt: new Date(),
+    })
+
     return NextResponse.json(
       { message: "Signup successful" },
       { status: 201 }
     )
   } catch (error) {
     console.error("Signup error:", error)
-    
-    // Return error response
     return NextResponse.json(
       { message: "Failed to sign up user" },
       { status: 400 }
     )
+  } finally {
+    // Close MongoDB connection
+    await client.close()
   }
 } 

@@ -250,6 +250,155 @@ export default function RestaurantRandomizer() {
   return (
     <div className="max-w-4xl mx-auto">
       <div className={`grid gap-6 ${showResults ? "md:grid-cols-1 lg:grid-cols-2" : "grid-cols-1"}`}>
+        
+        {/* Moved show results, 255-400 was right at the end after the motion.div */}
+        {showResults && (
+          <AnimatePresence mode="wait">
+            {currentRestaurant ? (
+              <motion.div
+                key="results"
+                initial={{ opacity: 0, scale: 0.95 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.95 }}
+                transition={{ duration: 0.5 }}
+                className="flex flex-col gap-6"
+              >
+                <Card className="overflow-hidden border-2 border-primary/20 relative">
+                  {isLoadingTryAnother && (
+                    <div className="absolute inset-0 bg-background/80 backdrop-blur-sm z-50 flex items-center justify-center">
+                      <div className="flex flex-col items-center gap-4">
+                        <Spinner/> 
+                        <p className="text-sm text-muted-foreground">Finding your next restaurant...</p> 
+                        </div>
+                      </div>
+                  )}
+                  
+                  <CardHeader className="bg-muted/50">
+                    <CardTitle className="text-2xl font-bold">{currentRestaurant.name}</CardTitle>
+                    <div className="flex items-center gap-2 mt-1">
+                      <Badge variant="secondary" className="bg-primary/10">
+                        {currentRestaurant.cuisine}
+                      </Badge>
+                      <div className="flex items-center gap-1 text-yellow-400">
+                        <Star className="h-4 w-4 fill-yellow-400" />
+                        <span>{currentRestaurant.rating}</span>
+                        <span className="text-muted-foreground">({currentRestaurant.reviewCount})</span>
+                      </div>
+                    </div>
+                  </CardHeader>
+
+                  <CardContent className="pt-4">
+                    <div className="grid grid-cols-2 gap-4 mb-4">
+                      <div className="flex items-center gap-2">
+                        <Badge variant="outline" className="p-1 bg-primary/10">
+                          <MapPin className="h-4 w-4 text-primary" />
+                        </Badge>
+                        <div>
+                          <p className="text-sm font-medium">Distance</p>
+                          <p className="text-sm text-muted-foreground">
+                            {currentRestaurant.distance.toFixed(1)} KMs away
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Badge variant="outline" className="p-1 bg-primary/10">
+                          <DollarSign className="h-4 w-4 text-primary" />
+                        </Badge>
+                        <div>
+                          <p className="text-sm font-medium">Price Range</p>
+                          <div className="flex">{renderPriceRange(currentRestaurant.priceRange)}</div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Badge variant="outline" className="p-1 bg-primary/10">
+                          <Clock className="h-4 w-4 text-primary" />
+                        </Badge>
+                        <div>
+                          <p className="text-sm font-medium">Hours</p>
+                          <p className="text-sm text-muted-foreground">{currentRestaurant.hours}</p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Badge variant="outline" className="p-1 bg-primary/10">
+                          <Phone className="h-4 w-4 text-primary" />
+                        </Badge>
+                        <div>
+                          <p className="text-sm font-medium">Contact</p>
+                          <p className="text-sm text-muted-foreground">{currentRestaurant.phone}</p>
+                        </div>
+                      </div>
+                    </div>
+                  </CardContent>
+
+                  <CardFooter className="flex justify-between border-t bg-muted/30 p-4">
+                    <div className="flex gap-2">
+                      <Button variant="outline" onClick={handleTryAnother} className="gap-2" disabled={isLoadingTryAnother}>
+                          <>
+                            <RefreshCw className="h-4 w-4" />
+                            Try Another
+                          </>
+                      </Button>
+                      <Button
+                        variant="outline"
+                        onClick={() => {
+                          // Open in Google Maps
+                          window.open(
+                            `https://www.google.com/maps/place/?q=place_id:${currentRestaurant.placeId}`,
+                            '_blank'
+                          )
+                        }}
+                        className="gap-2"
+                      >
+                        <ExternalLink className="h-4 w-4" />
+                        Open in Maps
+                      </Button>
+                    </div>
+                    {/* <div className="flex gap-2">
+                      <Button
+                        variant="outline"
+                        onClick={handleDislike}
+                        className={`gap-2 ${dislikedRestaurants.includes(currentRestaurant.id) ? "bg-destructive/10 border-destructive/50 text-destructive" : ""}`}
+                      >
+                        <ThumbsDown className="h-4 w-4" />
+                        Not for me
+                      </Button>
+                      <Button
+                        variant="outline"
+                        onClick={handleLike}
+                        className={`gap-2 ${likedRestaurants.includes(currentRestaurant.id) ? "bg-primary/90" : ""}`}
+                      >
+                        <ThumbsUp className="h-4 w-4" />I like it!
+                      </Button>
+                    </div>*/}
+                  </CardFooter>
+                </Card>
+              </motion.div>
+            ) : (
+              <motion.div
+                key="no-results"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="flex flex-col gap-6"
+              >
+                <Card className="flex flex-col items-center justify-center h-full p-8">
+                  <CardHeader>
+                    <CardTitle className="text-center">Looking for restaurants...</CardTitle>
+                    <CardDescription className="text-center">
+                      Please wait while we find restaurants that match your criteria
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="flex justify-center">
+                      <RefreshCw className="h-20 w-20 text-muted-foreground animate-spin" />
+                    </div>
+                  </CardContent>
+                </Card>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        )}
+
         <motion.div 
           initial={{ opacity: 0, y: 20 }} 
           animate={{ opacity: 1, y: 0 }} 
@@ -484,152 +633,7 @@ export default function RestaurantRandomizer() {
           </Card>
         </motion.div>
 
-        {showResults && (
-          <AnimatePresence mode="wait">
-            {currentRestaurant ? (
-              <motion.div
-                key="results"
-                initial={{ opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.95 }}
-                transition={{ duration: 0.5 }}
-                className="flex flex-col gap-6"
-              >
-                <Card className="overflow-hidden border-2 border-primary/20 relative">
-                  {isLoadingTryAnother && (
-                    <div className="absolute inset-0 bg-background/80 backdrop-blur-sm z-50 flex items-center justify-center">
-                      <div className="flex flex-col items-center gap-4">
-                        <Spinner/> 
-                        <p className="text-sm text-muted-foreground">Finding your next restaurant...</p> 
-                        </div>
-                      </div>
-                  )}
-                  
-                  <CardHeader className="bg-muted/50">
-                    <CardTitle className="text-2xl font-bold">{currentRestaurant.name}</CardTitle>
-                    <div className="flex items-center gap-2 mt-1">
-                      <Badge variant="secondary" className="bg-primary/10">
-                        {currentRestaurant.cuisine}
-                      </Badge>
-                      <div className="flex items-center gap-1 text-yellow-400">
-                        <Star className="h-4 w-4 fill-yellow-400" />
-                        <span>{currentRestaurant.rating}</span>
-                        <span className="text-muted-foreground">({currentRestaurant.reviewCount})</span>
-                      </div>
-                    </div>
-                  </CardHeader>
-
-                  <CardContent className="pt-4">
-                    <div className="grid grid-cols-2 gap-4 mb-4">
-                      <div className="flex items-center gap-2">
-                        <Badge variant="outline" className="p-1 bg-primary/10">
-                          <MapPin className="h-4 w-4 text-primary" />
-                        </Badge>
-                        <div>
-                          <p className="text-sm font-medium">Distance</p>
-                          <p className="text-sm text-muted-foreground">
-                            {currentRestaurant.distance.toFixed(1)} KMs away
-                          </p>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <Badge variant="outline" className="p-1 bg-primary/10">
-                          <DollarSign className="h-4 w-4 text-primary" />
-                        </Badge>
-                        <div>
-                          <p className="text-sm font-medium">Price Range</p>
-                          <div className="flex">{renderPriceRange(currentRestaurant.priceRange)}</div>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <Badge variant="outline" className="p-1 bg-primary/10">
-                          <Clock className="h-4 w-4 text-primary" />
-                        </Badge>
-                        <div>
-                          <p className="text-sm font-medium">Hours</p>
-                          <p className="text-sm text-muted-foreground">{currentRestaurant.hours}</p>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <Badge variant="outline" className="p-1 bg-primary/10">
-                          <Phone className="h-4 w-4 text-primary" />
-                        </Badge>
-                        <div>
-                          <p className="text-sm font-medium">Contact</p>
-                          <p className="text-sm text-muted-foreground">{currentRestaurant.phone}</p>
-                        </div>
-                      </div>
-                    </div>
-                  </CardContent>
-
-                  <CardFooter className="flex justify-between border-t bg-muted/30 p-4">
-                    <div className="flex gap-2">
-                      <Button variant="outline" onClick={handleTryAnother} className="gap-2" disabled={isLoadingTryAnother}>
-                          <>
-                            <RefreshCw className="h-4 w-4" />
-                            Try Another
-                          </>
-                      </Button>
-                      <Button
-                        variant="outline"
-                        onClick={() => {
-                          // Open in Google Maps
-                          window.open(
-                            `https://www.google.com/maps/place/?q=place_id:${currentRestaurant.placeId}`,
-                            '_blank'
-                          )
-                        }}
-                        className="gap-2"
-                      >
-                        <ExternalLink className="h-4 w-4" />
-                        Open in Maps
-                      </Button>
-                    </div>
-                    {/* <div className="flex gap-2">
-                      <Button
-                        variant="outline"
-                        onClick={handleDislike}
-                        className={`gap-2 ${dislikedRestaurants.includes(currentRestaurant.id) ? "bg-destructive/10 border-destructive/50 text-destructive" : ""}`}
-                      >
-                        <ThumbsDown className="h-4 w-4" />
-                        Not for me
-                      </Button>
-                      <Button
-                        variant="outline"
-                        onClick={handleLike}
-                        className={`gap-2 ${likedRestaurants.includes(currentRestaurant.id) ? "bg-primary/90" : ""}`}
-                      >
-                        <ThumbsUp className="h-4 w-4" />I like it!
-                      </Button>
-                    </div>*/}
-                  </CardFooter>
-                </Card>
-              </motion.div>
-            ) : (
-              <motion.div
-                key="no-results"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                className="flex flex-col gap-6"
-              >
-                <Card className="flex flex-col items-center justify-center h-full p-8">
-                  <CardHeader>
-                    <CardTitle className="text-center">Looking for restaurants...</CardTitle>
-                    <CardDescription className="text-center">
-                      Please wait while we find restaurants that match your criteria
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent>
-                    <div className="flex justify-center">
-                      <RefreshCw className="h-20 w-20 text-muted-foreground animate-spin" />
-                    </div>
-                  </CardContent>
-                </Card>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        )}
+        {/* where the old showResults was */}
       </div>
     </div>
   )

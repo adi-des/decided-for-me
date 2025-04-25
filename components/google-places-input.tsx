@@ -36,7 +36,26 @@ export default function GooglePlacesInput({
   const [error, setError] = useState<string | null>(null)
   const [scriptStatus, setScriptStatus] = useState<"loading" | "ready" | "error">("loading")
   const [debug, setDebug] = useState<string | null>(null)
+  const [autocompleteInitialized, setAutocompleteInitialized] = useState(false)
+  const [userCountry, setUserCountry] = useState<string | null>(null)
   
+  // Get user's country on component mount
+  useEffect(() => {
+    const getUserCountry = async () => {
+      try {
+        const response = await fetch('https://ipapi.co/json/')
+        const data = await response.json()
+        setUserCountry(data.country_code)
+        setDebug(`User country detected: ${data.country_code}`)
+      } catch (err) {
+        console.error("Error detecting user country:", err)
+        setDebug("Could not detect user country")
+      }
+    }
+
+    getUserCountry()
+  }, [])
+
   // Sync external value with internal state only when the external value changes
   useEffect(() => {
     if (value !== inputValue) {
@@ -51,10 +70,6 @@ export default function GooglePlacesInput({
         const google = await loader.load()
         setScriptStatus("ready")
         setDebug("Google Maps API loaded successfully")
-        
-        if (inputRef.current) {
-          initializeAutocomplete(google)
-        }
       } catch (err) {
         console.error("Error loading Google Maps:", err)
         setScriptStatus("error")
@@ -74,6 +89,21 @@ export default function GooglePlacesInput({
     }
   }, [])
 
+  // Initialize autocomplete when input length reaches 8 characters
+  useEffect(() => {
+    if (scriptStatus === "ready" && inputRef.current && inputValue.length >= 8 && !autocompleteInitialized) {
+      initializeAutocomplete(window.google)
+      setAutocompleteInitialized(true)
+    } else if (inputValue.length < 8 && autocompleteInitialized) {
+      // Clean up autocomplete when input length goes below 8
+      if (window.google?.maps && autocompleteRef.current) {
+        window.google.maps.event.clearInstanceListeners(autocompleteRef.current)
+        autocompleteRef.current = null
+      }
+      setAutocompleteInitialized(false)
+    }
+  }, [inputValue, scriptStatus, autocompleteInitialized])
+
   // Initialize autocomplete
   const initializeAutocomplete = (google: typeof window.google) => {
     if (!inputRef.current) {
@@ -91,13 +121,22 @@ export default function GooglePlacesInput({
         autocompleteRef.current = null
       }
       
-      // Create the autocomplete instance
-      autocompleteRef.current = new google.maps.places.Autocomplete(inputRef.current, {
+      // Create the autocomplete instance with country restriction
+      const options: google.maps.places.AutocompleteOptions = {
         fields: ["formatted_address", "geometry", "name"],
-      })
+      }
+
+      // Add country restriction if we have the user's country
+      if (userCountry) {
+        options.componentRestrictions = {
+          country: userCountry
+        }
+      }
+      
+      autocompleteRef.current = new google.maps.places.Autocomplete(inputRef.current, options)
       
       console.log("Google Places Autocomplete initialized")
-      setDebug("Autocomplete initialized")
+      setDebug(`Autocomplete initialized${userCountry ? ` with country restriction: ${userCountry}` : ''}`)
       
       // Listen for place selection
       const placeChangedListener = () => {

@@ -162,10 +162,10 @@ export default function RestaurantRandomizer() {
       getRandomRestaurant(results)
       setShowResults(true)
 
-      toast({
+      {/*toast({
         title: "Restaurants found!",
         description: `Found ${results.length} restaurants matching your criteria.`,
-      })
+      })*/}
     } catch (error) {
       console.error("Error fetching restaurants:", error)
       toast({
@@ -534,8 +534,8 @@ export default function RestaurantRandomizer() {
                         <FormControl>
                           <Slider
                             min={1}
-                            max={50}
-                            step={1}
+                            max={10}
+                            step={0.5}
                             value={[field.value]}
                             onValueChange={(value) => field.onChange(value[0])}
                             className="py-4"

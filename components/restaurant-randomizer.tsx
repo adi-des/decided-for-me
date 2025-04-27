@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useRef } from "react"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useForm } from "react-hook-form"
 import * as z from "zod"
@@ -20,7 +20,8 @@ import {
   ExternalLink,
   Radar,
   Locate,
-  Import
+  MapIcon,
+  Import,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
@@ -37,6 +38,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import GooglePlacesInput from "@/components/google-places-input"
 import { getAddressFromCoordinates } from "@/lib/google-maps"
 import { Spinner } from "@/components/ui/spinner" // if it doesn't work try "/ui/spinner" as location
+import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious } from "@/components/ui/carousel"
 
 const formSchema = z.object({
   location: z.string().min(2, {
@@ -45,6 +47,9 @@ const formSchema = z.object({
   maxDistance: z.number().min(1).max(50),
   minRating: z.number().min(1).max(5),
   priceRange: z.array(z.number()).min(1),
+  foodType: z.enum(["any", "asian", "western"], {
+    required_error: "Please select a food type.",
+  }),
 })
 
 export default function RestaurantRandomizer() {
@@ -57,6 +62,11 @@ export default function RestaurantRandomizer() {
   const [showResults, setShowResults] = useState(false)
   const { toast } = useToast()
   const [isLoadingTryAnother, setIsLoadingTryAnother] = useState(false)
+  const [loadingPhotos, setLoadingPhotos] = useState<{ [key: string]: boolean }>({})
+  const [photoErrors, setPhotoErrors] = useState<{ [key: string]: boolean }>({})
+  const [visiblePhotoIndex, setVisiblePhotoIndex] = useState(0)
+  const [photoUrls, setPhotoUrls] = useState<{ [key: string]: string }>({})
+  const carouselRef = useRef<HTMLDivElement>(null)
 
   const handleTryAnother = () => {
     setIsLoadingTryAnother(true); // Start loading animation
@@ -87,6 +97,7 @@ export default function RestaurantRandomizer() {
       maxDistance: 1,
       minRating: 4,
       priceRange: [1, 2],
+      foodType: "any",
     },
   })
 
@@ -156,6 +167,7 @@ export default function RestaurantRandomizer() {
         minRating: values.minRating,
         priceRange: values.priceRange,
         userLocation,
+        foodType: values.foodType, // Added missing foodType parameter
       })
 
       setRestaurants(results)
@@ -247,6 +259,41 @@ export default function RestaurantRandomizer() {
     ))
   }
 
+  // Function to handle photo loading
+  const handlePhotoLoad = (photoId: string) => {
+    setLoadingPhotos(prev => ({ ...prev, [photoId]: false }))
+  }
+
+  // Function to handle photo error
+  const handlePhotoError = (photoId: string) => {
+    setLoadingPhotos(prev => ({ ...prev, [photoId]: false }))
+    setPhotoErrors(prev => ({ ...prev, [photoId]: true }))
+  }
+
+  // Generate URL for a photo
+  const generatePhotoUrl = (photo: google.maps.places.PlacePhoto, photoId: string) => {
+    if (!photoUrls[photoId]) {
+      const url = photo.getUrl({ maxWidth: 800, maxHeight: 600 })
+      setPhotoUrls(prev => ({ ...prev, [photoId]: url }))
+    }
+    return photoUrls[photoId]
+  }
+
+  // Handle carousel slide change
+  const handleSlideChange = (index: number) => {
+    setVisiblePhotoIndex(index)
+  }
+
+  // Reset states when restaurant changes
+  useEffect(() => {
+    if (currentRestaurant) {
+      setLoadingPhotos({})
+      setPhotoErrors({})
+      setPhotoUrls({})
+      setVisiblePhotoIndex(0)
+    }
+  }, [currentRestaurant])
+
   return (
     <div className="max-w-4xl mx-auto">
       <div className={`grid gap-6 ${showResults ? "md:grid-cols-1 lg:grid-cols-2" : "grid-cols-1"}`}>
@@ -288,6 +335,57 @@ export default function RestaurantRandomizer() {
                   </CardHeader>
 
                   <CardContent className="pt-4">
+                    {currentRestaurant.photos && currentRestaurant.photos.length > 0 && (
+                      <div className="mb-6">
+                        <Carousel 
+                          className="w-full"
+                          ref={carouselRef}
+                        >
+                          <CarouselContent>
+                            {currentRestaurant.photos.slice(0, 6).map((photo, index) => {
+                              const photoId = `${currentRestaurant.id}-${index}`
+                              const isVisible = Math.abs(index - visiblePhotoIndex) <= 1
+                              
+                              // Generate URL only for visible photos
+                              if (isVisible && !photoUrls[photoId]) {
+                                generatePhotoUrl(photo, photoId)
+                              }
+
+                              return (
+                                <CarouselItem key={index} className="md:basis-1/2 lg:basis-1/3">
+                                  <div className="p-1">
+                                    <div className="overflow-hidden rounded-lg relative">
+                                      {loadingPhotos[photoId] !== false && (
+                                        <Skeleton className="w-full h-48" />
+                                      )}
+                                      {!photoErrors[photoId] && photoUrls[photoId] && (
+                                        <img
+                                          src={photoUrls[photoId]}
+                                          alt={`${currentRestaurant.name} photo ${index + 1}`}
+                                          className={`w-full h-48 object-cover hover:scale-105 transition-transform duration-300 ${
+                                            loadingPhotos[photoId] !== false ? 'opacity-0' : 'opacity-100'
+                                          }`}
+                                          onLoad={() => handlePhotoLoad(photoId)}
+                                          onError={() => handlePhotoError(photoId)}
+                                        />
+                                      )}
+                                      {photoErrors[photoId] && (
+                                        <div className="w-full h-48 flex items-center justify-center bg-muted text-muted-foreground">
+                                          <span>Failed to load image</span>
+                                        </div>
+                                      )}
+                                    </div>
+                                  </div>
+                                </CarouselItem>
+                              )
+                            })}
+                          </CarouselContent>
+                          <CarouselPrevious />
+                          <CarouselNext />
+                        </Carousel>
+                      </div>
+                    )}
+
                     <div className="grid grid-cols-2 gap-4 mb-4">
                       <div className="flex items-center gap-2">
                         <Badge variant="outline" className="p-1 bg-primary/10">
@@ -574,6 +672,46 @@ export default function RestaurantRandomizer() {
                       </FormItem>
                     )}
                   />
+
+                  {/* <FormField
+                    control={form.control}
+                    name="foodType"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Food Type</FormLabel>
+                        <FormControl>
+                          <div className="grid grid-cols-3 gap-2">
+                            <Button
+                              type="button"
+                              variant={field.value === "any" ? "default" : "outline"}
+                              onClick={() => field.onChange("any")}
+                              className="flex flex-col items-center gap-2 h-auto py-3"
+                            >
+                              <span className="text-sm">Any</span>
+                            </Button>
+                            <Button
+                              type="button"
+                              variant={field.value === "asian" ? "default" : "outline"}
+                              onClick={() => field.onChange("asian")}
+                              className="flex flex-col items-center gap-2 h-auto py-3"
+                            >
+                              <span className="text-sm">Asian</span>
+                            </Button>
+                            <Button
+                              type="button"
+                              variant={field.value === "western" ? "default" : "outline"}
+                              onClick={() => field.onChange("western")}
+                              className="flex flex-col items-center gap-2 h-auto py-3"
+                            >
+                              <span className="text-sm">Western</span>
+                            </Button>
+                          </div>
+                        </FormControl>
+                        <FormDescription>Select your preferred cuisine type</FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  /> */}
 
                   <FormField
                     control={form.control}

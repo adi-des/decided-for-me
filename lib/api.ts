@@ -1,5 +1,5 @@
 // This is a mock API for demonstration purposes
-// In a real application, you would connect to Google Maps API, Yelp API, etc.
+// This app is currently using Places API (Legacy). Would need to change the new API soon.
 
 import { searchRestaurants, type PlaceResult } from "./google-maps"
 
@@ -19,6 +19,7 @@ export interface Restaurant {
   website?: string
   description: string
   placeId: string // Add this to create Google Maps link
+  photos?: google.maps.places.PlacePhoto[] // Add photos field
 }
 
 interface FetchRestaurantsParams {
@@ -27,6 +28,7 @@ interface FetchRestaurantsParams {
   minRating: number
   priceRange: number[]
   userLocation: { lat: number; lng: number }
+  foodType: "any" | "asian" | "western"
 }
 
 // Convert Google Places result to our Restaurant interface
@@ -54,7 +56,7 @@ function convertPlaceToRestaurant(
 
   // Get the first cuisine type from place types
   const cuisine = place.types?.find(type => 
-    !['restaurant', 'food', 'point_of_interest', 'establishment'].includes(type)
+    !['restaurant', 'food'].includes(type)
   ) || 'Restaurant'
 
   // Format cuisine string
@@ -81,7 +83,8 @@ function convertPlaceToRestaurant(
     hours,
     phone: place.formatted_phone_number || 'Phone not available',
     website: place.website,
-    description: `${formattedCuisine} restaurant located in ${place.formatted_address}`
+    description: `${formattedCuisine} restaurant located in ${place.formatted_address}`,
+    photos: place.photos // Add photos to the returned object
   }
 }
 
@@ -91,7 +94,8 @@ export async function fetchRestaurants(params: FetchRestaurantsParams): Promise<
       location: params.userLocation,
       maxDistance: params.maxDistance,
       minRating: params.minRating,
-      priceRange: params.priceRange
+      priceRange: params.priceRange,
+      foodType: params.foodType
     })
 
     return places.map(place => 

@@ -181,6 +181,7 @@ export interface RestaurantSearchParams {
   maxDistance: number // in kilometers
   minRating: number
   priceRange: number[] // array of price levels (1-4)
+  foodType: string
 }
 
 // Interface for restaurant search results
@@ -205,6 +206,33 @@ export interface PlaceResult {
   types?: string[]
 }
 
+// Define cuisine types for filtering
+const ASIAN_CUISINES = [
+  'chinese_restaurant',
+  'japanese_restaurant',
+  'thai_restaurant',
+  'vietnamese_restaurant',
+  'korean_restaurant',
+  'asian_restaurant',
+  'sushi_restaurant',
+  'indian_restaurant',
+  'malaysian_restaurant',
+  'indonesian_restaurant'
+]
+
+const WESTERN_CUISINES = [
+  'italian_restaurant',
+  'french_restaurant',
+  'american_restaurant',
+  'steakhouse',
+  'pizza_restaurant',
+  'mediterranean_restaurant',
+  'mexican_restaurant',
+  'german_restaurant',
+  'spanish_restaurant',
+  'greek_restaurant'
+]
+
 // Calculate distance between two points using the Haversine formula
 function calculateDistance(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const R = 6371 // Earth's radius in kilometers
@@ -228,21 +256,32 @@ export async function searchRestaurants(params: RestaurantSearchParams): Promise
     
     // Create Places service
     const service = new google.maps.places.PlacesService(document.createElement('div'))
+    // Define search parameters based on food type
+    let searchParams: { type: string, keyword: string }[] = []
     
-    // Define search parameters to get more variety
-    const searchParams = [
-      { type: 'restaurant', keyword: 'restaurant' },
-      { type: 'restaurant', keyword: 'dining' },
-      { type: 'restaurant', keyword: 'cafe' }
-    ]
+    if (params.foodType === "any") {
+      searchParams = [
+        { type: 'restaurant', keyword: 'restaurant' },
+        { type: 'restaurant', keyword: 'dining' },
+        { type: 'restaurant', keyword: 'cafe' }
+      ]
+    } else if (params.foodType === "asian") {
+      searchParams = ASIAN_CUISINES.map(cuisine => ({
+        type: 'restaurant',
+        keyword: 'restaurant'
+      }))
+    } else if (params.foodType === "western") {
+      searchParams = WESTERN_CUISINES.map(cuisine => ({
+        type: 'food',
+        keyword: cuisine
+      }))
+    }
 
     // Make multiple search requests in parallel
     const searchPromises = searchParams.map(searchParam => 
       new Promise<google.maps.places.PlaceResult[]>((resolve, reject) => {
         const rankingMethods = [
           {
-            // Google Maps API doesn't have RankBy.RATING
-            // Using prominence (default) with radius for rating-based results
             rankBy: google.maps.places.RankBy.PROMINENCE,
             radius: params.maxDistance * 1000
           },
@@ -368,14 +407,29 @@ export async function searchRestaurants(params: RestaurantSearchParams): Promise
       )
 
       // Check if place meets all criteria
-      return (
+      const meetsBasicCriteria = (
         // Check rating
         (place.rating >= params.minRating) &&
         // Check price level
         (place.price_level !== undefined && params.priceRange.includes(place.price_level)) &&
-        // Double check distance (in case some results are outside our radius)
+        // Double check distance
         (distance <= params.maxDistance)
       )
+
+      // Additional food type filtering
+      if (params.foodType === "any") {
+        return meetsBasicCriteria
+      }
+
+      const placeTypes = place.types || []
+      if (params.foodType === "asian") {
+        return meetsBasicCriteria && placeTypes.some(type => ASIAN_CUISINES.includes(type))
+      }
+      if (params.foodType === "western") {
+        return meetsBasicCriteria && placeTypes.some(type => WESTERN_CUISINES.includes(type))
+      }
+
+      return meetsBasicCriteria
     })
 
     return filteredResults

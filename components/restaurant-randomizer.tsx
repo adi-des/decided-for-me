@@ -22,34 +22,36 @@ import {
   Locate,
   MapIcon,
   Import,
+  AlertCircle,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form"
+import { Switch } from "@/components/ui/switch"
 import { Input } from "@/components/ui/input"
 import { Slider } from "@/components/ui/slider"
-import { fetchRestaurants, type Restaurant } from "@/lib/api"
-import RestaurantMap from "@/components/restaurant-map"
 import { Badge } from "@/components/ui/badge"
 import { Separator } from "@/components/ui/separator"
 import { motion, AnimatePresence } from "framer-motion"
 import { useToast } from "@/components/ui/use-toast"
+import { fetchRestaurants, type Restaurant, generatePlacePhotoUrl } from "@/lib/api"
 import { Skeleton } from "@/components/ui/skeleton"
 import GooglePlacesInput from "@/components/google-places-input"
 import { getAddressFromCoordinates } from "@/lib/google-maps"
-import { Spinner } from "@/components/ui/spinner" // if it doesn't work try "/ui/spinner" as location
+import { Spinner } from "@/components/ui/spinner"
 import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious } from "@/components/ui/carousel"
 
 const formSchema = z.object({
   location: z.string().min(2, {
     message: "Please enter a valid location.",
   }),
-  maxDistance: z.number().min(1).max(50),
+  maxDistance: z.number().min(0.5).max(50),
   minRating: z.number().min(1).max(5),
   priceRange: z.array(z.number()).min(1),
   foodType: z.enum(["any", "asian", "western"], {
     required_error: "Please select a food type.",
   }),
+  openNow: z.boolean(),
 })
 
 export default function RestaurantRandomizer() {
@@ -66,7 +68,8 @@ export default function RestaurantRandomizer() {
   const [photoErrors, setPhotoErrors] = useState<{ [key: string]: boolean }>({})
   const [visiblePhotoIndex, setVisiblePhotoIndex] = useState(0)
   const [photoUrls, setPhotoUrls] = useState<{ [key: string]: string }>({})
-  const carouselRef = useRef<HTMLDivElement>(null)
+  const carouselRef = useRef<any>(null) // For Shadcn Carousel API if needed
+  const MAX_PHOTOS_TO_DISPLAY = 6;
 
   const handleTryAnother = () => {
     setIsLoadingTryAnother(true); // Start loading animation
@@ -98,6 +101,7 @@ export default function RestaurantRandomizer() {
       minRating: 4,
       priceRange: [1, 2],
       foodType: "any",
+      openNow: false,
     },
   })
 
@@ -161,23 +165,38 @@ export default function RestaurantRandomizer() {
   async function onSubmit(values: z.infer<typeof formSchema>) {
     setIsLoading(true)
     try {
+      // Map form values to the new API parameter structure
+      const searchQuery = `restaurants in ${values.location}`
+      
+      // Convert foodType to cuisine
+      let cuisine = 'all'
+      if (values.foodType === 'asian') {
+        cuisine = 'asian'
+      } else if (values.foodType === 'western') {
+        cuisine = 'western'
+      }
+
+      // Convert priceRange array to pass all selected price levels
+      const priceLevel = values.priceRange.length > 0 ? values.priceRange : 'all'
+
       const results = await fetchRestaurants({
-        location: values.location,
-        maxDistance: values.maxDistance,
-        minRating: values.minRating,
-        priceRange: values.priceRange,
+        query: searchQuery,
         userLocation,
-        foodType: values.foodType, // Added missing foodType parameter
+        radius: values.maxDistance * 1000, // Convert km to meters
+        cuisine,
+        priceLevel,
+        rating: values.minRating,
+        openNow: values.openNow,
       })
 
       setRestaurants(results)
       getRandomRestaurant(results)
       setShowResults(true)
 
-      {/*toast({
+      toast({
         title: "Restaurants found!",
         description: `Found ${results.length} restaurants matching your criteria.`,
-      })*/}
+      })
     } catch (error) {
       console.error("Error fetching restaurants:", error)
       toast({
@@ -261,22 +280,64 @@ export default function RestaurantRandomizer() {
 
   // Function to handle photo loading
   const handlePhotoLoad = (photoId: string) => {
+    console.log(`=== PHOTO LOADED SUCCESSFULLY ===`)
+    console.log('Photo ID:', photoId)
     setLoadingPhotos(prev => ({ ...prev, [photoId]: false }))
+    setPhotoErrors(prev => ({ ...prev, [photoId]: false }));
   }
 
   // Function to handle photo error
   const handlePhotoError = (photoId: string) => {
-    setLoadingPhotos(prev => ({ ...prev, [photoId]: false }))
-    setPhotoErrors(prev => ({ ...prev, [photoId]: true }))
-  }
+    console.error(`=== PHOTO LOAD ERROR ===`)
+    console.error('Photo ID:', photoId)
+    console.error('Photo URL was:', photoUrls[photoId])
+    setLoadingPhotos(prev => ({ ...prev, [photoId]: false })); // Ensure loading spinner stops
+    setPhotoErrors(prev => ({ ...prev, [photoId]: true }));    // Mark this photoId as having an error
+    console.warn(`Photo failed to load: ${photoId}`);
+    // No need to return anything specific from an error handler that primarily sets state
+  };
 
-  // Generate URL for a photo
-  const generatePhotoUrl = (photo: google.maps.places.PlacePhoto, photoId: string) => {
-    if (!photoUrls[photoId]) {
-      const url = photo.getUrl({ maxWidth: 800, maxHeight: 600 })
-      setPhotoUrls(prev => ({ ...prev, [photoId]: url }))
+  // Generate URL for a photo using the new Places API
+  const generatePhotoUrl = (
+    photoItem: { name: string; widthPx: number; heightPx: number }, // Updated to match new API structure
+    photoId: string
+  ) => {
+    console.log('=== GENERATE PHOTO URL CALLED ===')
+    console.log('Photo ID:', photoId)
+    console.log('Photo Item:', photoItem)
+    console.log('Current states:', {
+      isLoading: loadingPhotos[photoId],
+      hasUrl: !!photoUrls[photoId], 
+      hasError: photoErrors[photoId]
+    })
+
+    if (loadingPhotos[photoId] || photoUrls[photoId] || photoErrors[photoId]) {
+      console.log(`Skipping photo ${photoId} - already processed`)
+      return;
     }
-    return photoUrls[photoId]
+
+    console.log(`Starting photo generation for ${photoId}`)
+    setLoadingPhotos(prev => ({ ...prev, [photoId]: true }));
+    setPhotoErrors(prev => ({ ...prev, [photoId]: false }));
+
+    try {
+      // Use the new Places API photo URL generation
+      console.log(`Calling generatePlacePhotoUrl with name: ${photoItem.name}`)
+      const url = generatePlacePhotoUrl(photoItem.name, 800, 600);
+      console.log(`Generated URL for ${photoId}:`, url)
+      
+      if (url) {
+        setPhotoUrls(prev => ({ ...prev, [photoId]: url }));
+        setLoadingPhotos(prev => ({ ...prev, [photoId]: false })); // Clear loading immediately after URL is set
+        console.log(`Photo URL set for ${photoId} and loading cleared`)
+      } else {
+        console.error(`No URL generated for ${photoId}`)
+        handlePhotoError(photoId);
+      }
+    } catch (error) {
+      console.error(`Error generating photo URL for ${photoId}:`, error);
+      handlePhotoError(photoId);
+    }
   }
 
   // Handle carousel slide change
@@ -286,11 +347,39 @@ export default function RestaurantRandomizer() {
 
   // Reset states when restaurant changes
   useEffect(() => {
+    console.log('=== RESTAURANT CHANGED USEEFFECT ===')
+    console.log('Current Restaurant:', currentRestaurant?.name)
+    
     if (currentRestaurant) {
+      console.log('Resetting photo states...')
       setLoadingPhotos({})
       setPhotoErrors({})
       setPhotoUrls({})
-      setVisiblePhotoIndex(0)
+      
+      console.log('Restaurant photos data:', currentRestaurant.photos)
+      console.log('Photos count:', currentRestaurant.photos?.length || 0)
+      
+      if (currentRestaurant.photos && currentRestaurant.photos.length > 0) {
+        const photosToLoad = currentRestaurant.photos.slice(0, MAX_PHOTOS_TO_DISPLAY);
+        console.log(`Restaurant has ${currentRestaurant.photos.length} photos, loading ${photosToLoad.length} for display`);
+        console.log('Photos to load:', photosToLoad)
+        
+        photosToLoad.forEach((photoItem, index) => {
+          const photoId = `${currentRestaurant.id}-${index}`;
+          console.log(`Scheduling photo load for ${photoId} in ${index * 50}ms`, photoItem);
+          
+          // Stagger the getUrl calls slightly to be kinder to the API limits,
+          // even though getUrl itself isn't billed, the underlying image fetch might be.
+          // This also helps prevent React batching issues if many state updates happen "simultaneously".
+          setTimeout(() => {
+            generatePhotoUrl(photoItem, photoId);
+          }, index * 50); // Stagger by 50ms
+        });
+      } else {
+        console.log("Current restaurant has no photos.");
+      }
+    } else {
+      console.log('No current restaurant set')
     }
   }, [currentRestaurant])
 
@@ -337,51 +426,71 @@ export default function RestaurantRandomizer() {
                   <CardContent className="pt-4">
                     {currentRestaurant.photos && currentRestaurant.photos.length > 0 && (
                       <div className="mb-6">
-                        <Carousel 
+                        <Carousel
+                          opts={{
+                            align: "start",
+                            loop: currentRestaurant.photos.slice(0, MAX_PHOTOS_TO_DISPLAY).length > 2, // Loop if enough items
+                          }}
                           className="w-full"
-                          ref={carouselRef}
+                          // onSlideChange is not part of Shadcn Carousel, use its API if needed for visiblePhotoIndex
+                          // For Shadcn Carousel, you might need to use its API instance from the ref to get current slide
                         >
                           <CarouselContent>
-                            {currentRestaurant.photos.slice(0, 6).map((photo, index) => {
-                              const photoId = `${currentRestaurant.id}-${index}`
-                              const isVisible = Math.abs(index - visiblePhotoIndex) <= 1
-                              
-                              // Generate URL only for visible photos
-                              if (isVisible && !photoUrls[photoId]) {
-                                generatePhotoUrl(photo, photoId)
-                              }
+                            {currentRestaurant.photos.slice(0, MAX_PHOTOS_TO_DISPLAY).map((photoItem, index) => {
+                              const photoId = `${currentRestaurant.id}-${index}`;
+                              // The URL is now generated proactively in useEffect or on demand if not yet available
+                              // const photoUrl = photoUrls[photoId]; // URL should be available from state
 
                               return (
-                                <CarouselItem key={index} className="md:basis-1/2 lg:basis-1/3">
+                                <CarouselItem key={photoId} className="basis-1/2 sm:basis-1/3 md:basis-1/4 lg:basis-1/3"> {/* Adjust basis for desired items visible */}
                                   <div className="p-1">
-                                    <div className="overflow-hidden rounded-lg relative">
-                                      {loadingPhotos[photoId] !== false && (
-                                        <Skeleton className="w-full h-48" />
+                                    <div className="overflow-hidden rounded-lg relative aspect-[4/3]"> {/* Maintain aspect ratio */}
+                                      {/* Add debug logging for render conditions */}
+                                      {(() => {
+                                        console.log(`=== RENDER CONDITIONS FOR ${photoId} ===`, {
+                                          isLoading: loadingPhotos[photoId],
+                                          hasUrl: !!photoUrls[photoId],
+                                          hasError: photoErrors[photoId],
+                                          url: photoUrls[photoId]
+                                        });
+                                        return null;
+                                      })()}
+                                      
+                                      {loadingPhotos[photoId] && ( // Show skeleton if actively loading or URL not yet set
+                                        <Skeleton className="absolute inset-0 w-full h-full" />
                                       )}
-                                      {!photoErrors[photoId] && photoUrls[photoId] && (
+                                      {photoErrors[photoId] && (
+                                        <div className="absolute inset-0 w-full h-full flex items-center justify-center bg-muted text-muted-foreground">
+                                          <AlertCircle className="h-8 w-8 mr-2" />
+                                          <span>Image failed</span>
+                                        </div>
+                                      )}
+                                      {!loadingPhotos[photoId] && photoUrls[photoId] && !photoErrors[photoId] && (
                                         <img
                                           src={photoUrls[photoId]}
                                           alt={`${currentRestaurant.name} photo ${index + 1}`}
-                                          className={`w-full h-48 object-cover hover:scale-105 transition-transform duration-300 ${
-                                            loadingPhotos[photoId] !== false ? 'opacity-0' : 'opacity-100'
-                                          }`}
+                                          className="absolute inset-0 w-full h-full object-cover hover:scale-105 transition-transform duration-300"
                                           onLoad={() => handlePhotoLoad(photoId)}
                                           onError={() => handlePhotoError(photoId)}
+                                          loading="lazy" // Add browser-level lazy loading
                                         />
                                       )}
-                                      {photoErrors[photoId] && (
-                                        <div className="w-full h-48 flex items-center justify-center bg-muted text-muted-foreground">
-                                          <span>Failed to load image</span>
-                                        </div>
+                                      {/* Fallback if no URL, not loading, and not error (e.g., initial state before useEffect kicks in) */}
+                                      {!photoUrls[photoId] && !loadingPhotos[photoId] && !photoErrors[photoId] && (
+                                        <Skeleton className="absolute inset-0 w-full h-full" />
                                       )}
                                     </div>
                                   </div>
                                 </CarouselItem>
-                              )
+                              );
                             })}
                           </CarouselContent>
-                          <CarouselPrevious />
-                          <CarouselNext />
+                          {currentRestaurant.photos.slice(0, MAX_PHOTOS_TO_DISPLAY).length > 1 && (
+                            <>
+                              <CarouselPrevious className="absolute left-2 top-1/2 -translate-y-1/2 z-10" />
+                              <CarouselNext className="absolute right-2 top-1/2 -translate-y-1/2 z-10" />
+                            </>
+                          )}
                         </Carousel>
                       </div>
                     )}
@@ -394,7 +503,9 @@ export default function RestaurantRandomizer() {
                         <div>
                           <p className="text-sm font-medium">Distance</p>
                           <p className="text-sm text-muted-foreground">
-                            {currentRestaurant.distance.toFixed(1)} KMs away
+                            {typeof currentRestaurant.distance === "number"
+                              ? `${currentRestaurant.distance.toFixed(1)} KMs away`
+                              : "N/A"}
                           </p>
                         </div>
                       </div>
@@ -439,11 +550,20 @@ export default function RestaurantRandomizer() {
                       <Button
                         variant="outline"
                         onClick={() => {
-                          // Open in Google Maps
-                          window.open(
-                            `https://www.google.com/maps/place/?q=place_id:${currentRestaurant.placeId}`,
-                            '_blank'
-                          )
+                          // Detect if user is on mobile device
+                          const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent)
+                          
+                          let mapsUrl
+                          if (isMobile) {
+                            // For mobile devices, use restaurant name and coordinates which work better with mobile apps
+                            const encodedName = encodeURIComponent(currentRestaurant.name)
+                            mapsUrl = `https://www.google.com/maps/search/${encodedName}/@${currentRestaurant.location.lat},${currentRestaurant.location.lng},15z`
+                          } else {
+                            // For desktop, keep using place_id which works perfectly
+                            mapsUrl = `https://www.google.com/maps/place/?q=place_id:${currentRestaurant.placeId}`
+                          }
+                          
+                          window.open(mapsUrl, '_blank')
                         }}
                         className="gap-2"
                       >
@@ -631,7 +751,7 @@ export default function RestaurantRandomizer() {
                         </div>
                         <FormControl>
                           <Slider
-                            min={1}
+                            min={0.5}
                             max={10}
                             step={0.5}
                             value={[field.value]}
@@ -659,7 +779,7 @@ export default function RestaurantRandomizer() {
                         </div>
                         <FormControl>
                           <Slider
-                            min={1}
+                            min={3}
                             max={4.8}
                             step={0.5}
                             value={[field.value]}
@@ -673,7 +793,7 @@ export default function RestaurantRandomizer() {
                     )}
                   />
 
-                  {/* <FormField
+                  <FormField
                     control={form.control}
                     name="foodType"
                     render={({ field }) => (
@@ -711,7 +831,7 @@ export default function RestaurantRandomizer() {
                         <FormMessage />
                       </FormItem>
                     )}
-                  /> */}
+                  />
 
                   <FormField
                     control={form.control}
@@ -745,6 +865,27 @@ export default function RestaurantRandomizer() {
                         </FormControl>
                         <FormDescription>Select all price ranges that match your budget</FormDescription>
                         <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+
+                  <FormField
+                    control={form.control}
+                    name="openNow"
+                    render={({ field }) => (
+                      <FormItem className="flex flex-row items-center justify-between rounded-lg border p-4">
+                        <div className="space-y-0.5">
+                          <FormLabel className="text-base">Open Now</FormLabel>
+                          <FormDescription>
+                            Only show restaurants that are currently open
+                          </FormDescription>
+                        </div>
+                        <FormControl>
+                          <Switch
+                            checked={field.value}
+                            onCheckedChange={field.onChange}
+                          />
+                        </FormControl>
                       </FormItem>
                     )}
                   />

@@ -1,0 +1,30 @@
+Summary:
+The app is a Restaurant Discovery Tool that helps users who can't decide where to eat by randomly selecting restaurants based on their preferences. The main value proposition is: "Can't decide where to eat? Let us pick a great restaurant for you so you don't have to think."
+
+
+Tech Stack: 
+- Front End: Next.js
+- Back End: Node.js
+- External APIs: Google Maps Platform APIs 
+    - Places API (New)
+        - Place Details (Web Service): https://developers.google.com/maps/documentation/places/web-service/place-details
+        - Place Photo (Web Service): https://developers.google.com/maps/documentation/places/web-service/place-photos
+        - Auto Complete (Javascript): https://developers.google.com/maps/documentation/javascript/place-autocomplete-overview
+        - Other necessary required Places API
+    - Geocoding API
+
+Core Features:
+- Location-based Search: Users enter their location (with Google Places autocomplete)
+- Locate my address button
+- Filter-based Preferences: Users set criteria like distance, rating, food type, and price range
+- Random Restaurant Selection: The app randomly picks a restaurant that matches their criteria
+- Restaurant Details: Shows comprehensive information including photos, ratings, and reviews
+
+Detailed requirements: 
+- Users can change their set and change their location 
+- The Distance Filter will start from 500 metres, then it will increment by 500 metres, maxing at 10 Kilometres
+- The default Distance Filter will be 500 metres 
+- The rating Filter will start on 3 stars, incrementing by 0.5, maxing at 5 stars
+- The Default Rating will be 3.5 stars
+- Food type will have three options: All, Asian, or Western
+- Price Range will have a default selection of the first two price levels being selected

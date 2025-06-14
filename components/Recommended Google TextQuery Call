@@ -1,0 +1,19 @@
+// Putting here for save keeping
+// This apparently will be most accurate. Although it would require a lot more API calls (more expensive)
+
+Approach 1: Multiple Specific textQuery Calls (Most Accurate)
+This is the strategy outlined in my previous detailed answer and remains the most robust for accuracy:
+Iterate Through Your List: For each of your 20 desired types (or logical small groups of them), create a specific textQuery.
+textQuery: "French restaurants" (with includedType: "restaurant")
+textQuery: "African restaurants" (with includedType: "restaurant")
+textQuery: "Italian restaurants" (with includedType: "restaurant")
+textQuery: "Pizza places" (with includedType: "restaurant")
+textQuery: "Seafood restaurants" (with includedType: "restaurant")
+textQuery: "Vegan restaurants" (with includedType: "restaurant")
+...and so on.
+Execute in Parallel: Make these calls concurrently.
+Aggregate & Deduplicate: Combine results based on place.id.
+Post-Filter (Crucial):
+Confirm Type: Ensure each place's types array contains one of your 20 target "non-Asian" types.
+Exclude Asian Types: Ensure each place's types array does NOT contain any known Asian types (e.g., "chinese_restaurant", "japanese_restaurant", "thai_restaurant").
+Why this is best: You are explicitly telling Google what kinds of specific cuisines you're interested in. The post-filtering then refines this based on the actual place.types returned by Google.

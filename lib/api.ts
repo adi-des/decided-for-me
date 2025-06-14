@@ -1,109 +1,318 @@
-// This is a mock API for demonstration purposes
-// This app is currently using Places API (Legacy). Would need to change the new API soon.
+import { getCoordinatesFromAddress, calculateDistance } from './google-maps'
 
-import { searchRestaurants, type PlaceResult } from "./google-maps"
+// Helper function to convert Google Places API price level strings to numbers
+function convertPriceLevelToNumber(priceLevel: string | undefined): number | undefined {
+  if (!priceLevel) return undefined
+  
+  const priceLevelMap: { [key: string]: number } = {
+    'PRICE_LEVEL_FREE': 0,
+    'PRICE_LEVEL_INEXPENSIVE': 1,
+    'PRICE_LEVEL_MODERATE': 2,
+    'PRICE_LEVEL_EXPENSIVE': 3,
+    'PRICE_LEVEL_VERY_EXPENSIVE': 4
+  }
+  
+  return priceLevelMap[priceLevel]
+}
 
+// Helper function to derive cuisine type from place types
+function deriveCuisineFromTypes(types: string[]): string {
+  const cuisineMap: { [key: string]: string } = {
+    'chinese_restaurant': 'Chinese',
+    'japanese_restaurant': 'Japanese',
+    'korean_restaurant': 'Korean',
+    'thai_restaurant': 'Thai',
+    'vietnamese_restaurant': 'Vietnamese',
+    'indian_restaurant': 'Indian',
+    'italian_restaurant': 'Italian',
+    'french_restaurant': 'French',
+    'mexican_restaurant': 'Mexican',
+    'american_restaurant': 'American',
+    'pizza_restaurant': 'Pizza',
+    'hamburger_restaurant': 'Burgers',
+    'steak_house': 'Steakhouse',
+    'seafood_restaurant': 'Seafood',
+    'vegetarian_restaurant': 'Vegetarian',
+    'bakery': 'Bakery',
+    'cafe': 'Cafe',
+    'bar': 'Bar',
+    'restaurant': 'Restaurant'
+  }
+  
+  for (const type of types) {
+    if (cuisineMap[type]) {
+      return cuisineMap[type]
+    }
+  }
+  
+  return 'Restaurant'
+}
+
+// Restaurant type based on the new Google Places API response
 export interface Restaurant {
   id: string
+  placeId: string
   name: string
-  cuisine: string
   address: string
-  lat: number
-  lng: number
   rating: number
   reviewCount: number
+  cuisine: string
+  priceLevel?: number
   priceRange: number[]
-  distance: number
-  hours: string
-  phone: string
+  photos: Array<{
+    name: string
+    widthPx: number
+    heightPx: number
+    photoUri?: string
+  }>
+  reviews: Array<{
+    name: string
+    rating: number
+    text: {
+      text: string
+      languageCode: string
+    }
+    authorAttribution: {
+      displayName: string
+      photoUri: string
+    }
+    relativePublishTimeDescription: string
+  }>
+  phone?: string
+  phoneNumber?: string
   website?: string
-  description: string
-  placeId: string // Add this to create Google Maps link
-  photos?: google.maps.places.PlacePhoto[] // Add photos field
-}
-
-interface FetchRestaurantsParams {
-  location: string
-  maxDistance: number
-  minRating: number
-  priceRange: number[]
-  userLocation: { lat: number; lng: number }
-  foodType: "any" | "asian" | "western"
-}
-
-// Convert Google Places result to our Restaurant interface
-function convertPlaceToRestaurant(
-  place: PlaceResult,
-  userLat: number,
-  userLng: number
-): Restaurant {
-  // Calculate distance using the Haversine formula
-  const R = 6371 // Earth's radius in kilometers
-  const lat1Rad = (userLat * Math.PI) / 180
-  const lat2Rad = (place.geometry.location.lat() * Math.PI) / 180
-  const dLat = ((place.geometry.location.lat() - userLat) * Math.PI) / 180
-  const dLon = ((place.geometry.location.lng() - userLng) * Math.PI) / 180
-  
-  const a = 
-    Math.sin(dLat/2) * Math.sin(dLat/2) +
-    Math.cos(lat1Rad) * Math.cos(lat2Rad) * 
-    Math.sin(dLon/2) * Math.sin(dLon/2)
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a))
-  const distance = R * c // Distance in kilometers
-
-  // Convert price level to array format
-  const priceRange = place.price_level ? [place.price_level] : [1]
-
-  // Get the first cuisine type from place types
-  const cuisine = place.types?.find(type => 
-    !['restaurant', 'food'].includes(type)
-  ) || 'Restaurant'
-
-  // Format cuisine string
-  const formattedCuisine = cuisine
-    .split('_')
-    .map(word => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(' ')
-
-  // Format opening hours
-  const hours = place.opening_hours?.weekday_text?.[0] || 'Hours not available'
-
-  return {
-    id: place.id,
-    placeId: place.place_id || place.id, // Use place_id for Google Maps link
-    name: place.name,
-    cuisine: formattedCuisine,
-    address: place.formatted_address,
-    lat: place.geometry.location.lat(),
-    lng: place.geometry.location.lng(),
-    rating: place.rating,
-    reviewCount: place.user_ratings_total,
-    priceRange,
-    distance: distance, 
-    hours,
-    phone: place.formatted_phone_number || 'Phone not available',
-    website: place.website,
-    description: `${formattedCuisine} restaurant located in ${place.formatted_address}`,
-    photos: place.photos // Add photos to the returned object
+  hours?: string
+  openingHours?: {
+    openNow: boolean
+    weekdayDescriptions: string[]
   }
+  types: string[]
+  location: {
+    lat: number
+    lng: number
+  }
+  distance?: number
+}
+
+export interface FetchRestaurantsParams {
+  query: string
+  userLocation?: {
+    lat: number
+    lng: number
+  }
+  radius?: number
+  cuisine?: string
+  priceLevel?: string | number[]
+  rating?: number
+  openNow?: boolean
 }
 
 export async function fetchRestaurants(params: FetchRestaurantsParams): Promise<Restaurant[]> {
   try {
-    const places = await searchRestaurants({
-      location: params.userLocation,
-      maxDistance: params.maxDistance,
-      minRating: params.minRating,
-      priceRange: params.priceRange,
-      foodType: params.foodType
+    // Modify the text query based on cuisine preference
+    let textQuery = params.query
+    if (params.cuisine && params.cuisine !== 'all') {
+      if (params.cuisine === 'asian') {
+        textQuery = `Asian restaurants in ${params.query.replace('restaurants in ', '')}`
+      } else if (params.cuisine === 'western') {
+        textQuery = `Western European restaurants in ${params.query.replace('restaurants in ', '')}`
+      }
+    }
+
+    // Build the search request using Google Places API's built-in filtering
+    const searchRequest: any = {
+      textQuery: textQuery,
+      maxResultCount: 20,
+      includedType: 'restaurant', // Fixed: singular not plural
+      locationBias: params.userLocation ? {
+        circle: {
+          center: {
+            latitude: params.userLocation.lat,
+            longitude: params.userLocation.lng
+          },
+          radius: params.radius || 10000
+        }
+      } : undefined
+    }
+
+    // Use API's built-in price level filtering
+    if (params.priceLevel && params.priceLevel !== 'all') {
+      if (Array.isArray(params.priceLevel)) {
+        const priceLevelMap: { [key: number]: string } = {
+          1: 'PRICE_LEVEL_INEXPENSIVE',
+          2: 'PRICE_LEVEL_MODERATE', 
+          3: 'PRICE_LEVEL_EXPENSIVE',
+          4: 'PRICE_LEVEL_VERY_EXPENSIVE'
+        }
+        searchRequest.priceLevels = params.priceLevel.map(level => priceLevelMap[level]).filter(Boolean)
+      } else {
+        const priceLevelMap: { [key: string]: string } = {
+          '1': 'PRICE_LEVEL_INEXPENSIVE',
+          '2': 'PRICE_LEVEL_MODERATE',
+          '3': 'PRICE_LEVEL_EXPENSIVE', 
+          '4': 'PRICE_LEVEL_VERY_EXPENSIVE'
+        }
+        searchRequest.priceLevels = [priceLevelMap[params.priceLevel]].filter(Boolean)
+      }
+    }
+
+    // Use API's built-in rating filtering
+    if (params.rating && params.rating > 0) {
+      searchRequest.minRating = params.rating
+    }
+
+    // Use API's built-in open now filtering
+    if (params.openNow) {
+      searchRequest.openNow = params.openNow
+    }
+
+    console.log('Making request to Places API with simplified filtering:', searchRequest)
+
+    // Call the new Google Places API via our server endpoint
+    const response = await fetch('/api/places/search', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(searchRequest)
     })
 
-    return places.map(place => 
-      convertPlaceToRestaurant(place, params.userLocation.lat, params.userLocation.lng)
-    )
+    if (!response.ok) {
+      const errorData = await response.json()
+      throw new Error(`Places API request failed: ${errorData.error || response.statusText}`)
+    }
+
+    const data = await response.json()
+    console.log('Places API response:', data)
+    console.log('Places array:', data.places)
+    console.log('First place structure:', data.places?.[0])
+
+    if (!data.places || !Array.isArray(data.places)) {
+      console.warn('No places found in response')
+      return []
+    }
+
+    console.log(`Found ${data.places.length} places from API`)
+
+    // Process the results - no client-side filtering needed since API handles it
+    const restaurants: Restaurant[] = data.places
+      .map((place: any, index: number) => {
+        console.log(`Processing place ${index}:`, {
+          name: place.name,
+          displayName: place.displayName,
+          types: place.types,
+          rating: place.rating,
+          location: place.location,
+          rawPriceLevel: place.priceLevel,
+          photosCount: place.photos?.length || 0,
+          photosData: place.photos
+        })
+
+        // Enhanced photo data logging
+        if (place.photos && place.photos.length > 0) {
+          const photosToUse = place.photos.slice(0, 6)
+          console.log(`Photos for ${place.displayName?.text}: ${place.photos.length} available, using ${photosToUse.length}`)
+          photosToUse.forEach((photo: any, photoIndex: number) => {
+            console.log(`  Photo ${photoIndex}:`, {
+              name: photo.name,
+              widthPx: photo.widthPx,
+              heightPx: photo.heightPx,
+              hasPhotoUri: !!photo.photoUri
+            })
+          })
+        } else {
+          console.log(`No photos available for ${place.displayName?.text}`)
+        }
+
+        // Calculate distance from user location if provided
+        let distance
+        if (params.userLocation && place.location) {
+          distance = calculateDistance(
+            params.userLocation.lat,
+            params.userLocation.lng,
+            place.location.latitude,
+            place.location.longitude
+          )
+        }
+
+        // Derive cuisine from place types
+        const cuisine = deriveCuisineFromTypes(place.types || [])
+        
+        // Convert price level from string to number
+        const numericPriceLevel = convertPriceLevelToNumber(place.priceLevel)
+        console.log(`Converted price level for ${place.displayName?.text}: ${place.priceLevel} -> ${numericPriceLevel}`)
+        
+        // Generate price range array from numeric price level
+        const priceRange = numericPriceLevel ? Array.from({length: numericPriceLevel}, (_, i) => i + 1) : [1, 2]
+        
+        // Format opening hours
+        const hours = place.regularOpeningHours?.weekdayDescriptions?.[0] || 'Hours not available'
+        
+        // Extract place ID from the place name (format: places/PLACE_ID)
+        const placeId = place.name ? place.name.replace('places/', '') : place.id
+
+        const restaurant = {
+          id: placeId,
+          placeId: placeId,
+          name: place.displayName?.text || 'Unknown',
+          address: place.formattedAddress || place.shortFormattedAddress || 'Address not available',
+          rating: place.rating || 0,
+          reviewCount: place.userRatingCount || 0,
+          cuisine,
+          priceLevel: numericPriceLevel,
+          priceRange,
+          photos: (place.photos || []).slice(0, 6), // Limit to 6 photos for cost efficiency
+          reviews: place.reviews || [],
+          phone: place.nationalPhoneNumber || place.internationalPhoneNumber,
+          phoneNumber: place.nationalPhoneNumber || place.internationalPhoneNumber,
+          website: place.websiteUri,
+          hours,
+          openingHours: place.regularOpeningHours,
+          types: place.types || [],
+          location: {
+            lat: place.location?.latitude || 0,
+            lng: place.location?.longitude || 0
+          },
+          distance
+        }
+
+        console.log(`Created restaurant ${index}:`, restaurant)
+        return restaurant
+      })
+      .sort((a: Restaurant, b: Restaurant) => {
+        // Sort by distance, then by rating
+        if (a.distance && b.distance) {
+          if (a.distance !== b.distance) {
+            return a.distance - b.distance
+          }
+        }
+        return b.rating - a.rating
+      })
+
+    console.log(`Processed ${restaurants.length} restaurants (no client-side filtering needed)`)
+    return restaurants
   } catch (error) {
     console.error('Error fetching restaurants:', error)
     throw error
   }
 }
 
+// Generate URL for place photo using new Places API
+export function generatePlacePhotoUrl(photoName: string, maxWidth: number = 400, maxHeight: number = 400): string {
+  console.log('=== GENERATING PHOTO URL ===')
+  console.log('Photo Name received:', photoName)
+  console.log('Max Width:', maxWidth)
+  console.log('Max Height:', maxHeight)
+  
+  const params = new URLSearchParams({
+    photoName,
+    maxWidth: maxWidth.toString(),
+    maxHeight: maxHeight.toString()
+  })
+  
+  const finalUrl = `/api/places/photo?${params.toString()}`
+  console.log('Generated photo URL:', finalUrl)
+  console.log('URL params:', Object.fromEntries(params.entries()))
+  
+  return finalUrl
+} 

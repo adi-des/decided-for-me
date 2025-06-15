@@ -165,6 +165,18 @@ export default function RestaurantRandomizer() {
   async function onSubmit(values: z.infer<typeof formSchema>) {
     setIsLoading(true)
     try {
+      // Log the search query to MongoDB
+      fetch("/api/log-search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          maxDistance: values.maxDistance,
+          minRating: values.minRating,
+          foodType: values.foodType,
+          priceRange: values.priceRange,
+          openNow: values.openNow,
+        }),
+      })
       // Map form values to the new API parameter structure
       const searchQuery = `restaurants in ${values.location}`
       

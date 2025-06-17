@@ -79,7 +79,7 @@ export default function SignUpPage() {
               Sign Up
             </h1>
             <p className="text-muted-foreground text-lg max-w-2xl mx-auto">
-              Sign up to receive the latest updates. Later on, having an account will let you save your restaurants to get tailored recommendations.
+              Register your email to receive the latest updates, so you can get more tailored recommendations.
             </p>
           </div>
 

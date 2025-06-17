@@ -79,7 +79,7 @@ export default function SignUpPage() {
               Sign Up
             </h1>
             <p className="text-muted-foreground text-lg max-w-2xl mx-auto">
-              Sign up to receive the latest updates. Later on, having an account will let you save your restaurants to get tailored recommendations.
+              Register your email to receive the latest updates and get more tailored recommendations.
             </p>
           </div>
 
@@ -93,10 +93,10 @@ export default function SignUpPage() {
                 <CardHeader className="bg-muted/50">
                   <CardTitle className="flex items-center gap-2">
                     <UserPlus className="h-5 w-5 text-primary" />
-                    Create Your Account
+                    Register your email
                   </CardTitle>
                   <CardDescription>
-                    Enter your details to create your account
+                    We'll keep you informed when we have new developments. Don't worry, we won't spam you.
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="pt-6">
@@ -150,7 +150,7 @@ export default function SignUpPage() {
                           ) : (
                             <>
                               <UserPlus className="mr-2 h-4 w-4" />
-                              Create Account
+                              Register email
                             </>
                           )}
                         </span>

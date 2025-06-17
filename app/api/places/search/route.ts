@@ -83,6 +83,13 @@ export async function POST(request: NextRequest) {
 
     const data = await response.json()
     console.log('Google Places API success, found places:', data.places?.length || 0)
+    
+    // Log photo data for debugging
+    if (data.places && data.places.length > 0) {
+      console.log('First place photos:', data.places[0].photos);
+      console.log('Sample photo data:', data.places[0].photos?.[0]);
+    }
+    
     return NextResponse.json(data)
 
   } catch (error) {

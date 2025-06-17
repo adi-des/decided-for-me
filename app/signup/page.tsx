@@ -93,10 +93,10 @@ export default function SignUpPage() {
                 <CardHeader className="bg-muted/50">
                   <CardTitle className="flex items-center gap-2">
                     <UserPlus className="h-5 w-5 text-primary" />
-                    Create Your Account
+                    Register Your Email
                   </CardTitle>
                   <CardDescription>
-                    Enter your details to create your account
+                    Enter your details to register your email in our database
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="pt-6">
@@ -150,7 +150,7 @@ export default function SignUpPage() {
                           ) : (
                             <>
                               <UserPlus className="mr-2 h-4 w-4" />
-                              Create Account
+                              Register Email
                             </>
                           )}
                         </span>

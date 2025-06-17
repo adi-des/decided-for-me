@@ -69,7 +69,8 @@ export default function RestaurantRandomizer() {
   const [visiblePhotoIndex, setVisiblePhotoIndex] = useState(0)
   const [photoUrls, setPhotoUrls] = useState<{ [key: string]: string }>({})
   const carouselRef = useRef<any>(null) // For Shadcn Carousel API if needed
-  const MAX_PHOTOS_TO_DISPLAY = 6;
+  const [photosToLoad, setPhotosToLoad] = useState(4) // Start with 4 photos, can load more
+  const MAX_PHOTOS_TO_DISPLAY = 2;
 
   const handleTryAnother = () => {
     setIsLoadingTryAnother(true); // Start loading animation
@@ -165,18 +166,6 @@ export default function RestaurantRandomizer() {
   async function onSubmit(values: z.infer<typeof formSchema>) {
     setIsLoading(true)
     try {
-      // Log the search query to MongoDB
-      fetch("/api/log-search", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          maxDistance: values.maxDistance,
-          minRating: values.minRating,
-          foodType: values.foodType,
-          priceRange: values.priceRange,
-          openNow: values.openNow,
-        }),
-      })
       // Map form values to the new API parameter structure
       const searchQuery = `restaurants in ${values.location}`
       
@@ -292,21 +281,26 @@ export default function RestaurantRandomizer() {
 
   // Function to handle photo loading
   const handlePhotoLoad = (photoId: string) => {
-    console.log(`=== PHOTO LOADED SUCCESSFULLY ===`)
-    console.log('Photo ID:', photoId)
+    console.log(`Photo loaded successfully: ${photoId}`);
     setLoadingPhotos(prev => ({ ...prev, [photoId]: false }))
     setPhotoErrors(prev => ({ ...prev, [photoId]: false }));
   }
 
   // Function to handle photo error
-  const handlePhotoError = (photoId: string) => {
-    console.error(`=== PHOTO LOAD ERROR ===`)
-    console.error('Photo ID:', photoId)
-    console.error('Photo URL was:', photoUrls[photoId])
+  const handlePhotoError = (photoId: string, errorType?: string) => {
+    console.error(`Photo failed to load: ${photoId}`, errorType ? `(${errorType})` : '');
     setLoadingPhotos(prev => ({ ...prev, [photoId]: false })); // Ensure loading spinner stops
     setPhotoErrors(prev => ({ ...prev, [photoId]: true }));    // Mark this photoId as having an error
-    console.warn(`Photo failed to load: ${photoId}`);
-    // No need to return anything specific from an error handler that primarily sets state
+  };
+
+  // Add timeout for photo loading
+  const setPhotoTimeout = (photoId: string) => {
+    setTimeout(() => {
+      if (loadingPhotos[photoId] && !photoUrls[photoId] && !photoErrors[photoId]) {
+        console.warn(`Photo loading timeout for ${photoId}`);
+        handlePhotoError(photoId, 'timeout');
+      }
+    }, 15000); // Increased timeout to 15 seconds for slower connections
   };
 
   // Generate URL for a photo using the new Places API
@@ -314,36 +308,28 @@ export default function RestaurantRandomizer() {
     photoItem: { name: string; widthPx: number; heightPx: number }, // Updated to match new API structure
     photoId: string
   ) => {
-    console.log('=== GENERATE PHOTO URL CALLED ===')
-    console.log('Photo ID:', photoId)
-    console.log('Photo Item:', photoItem)
-    console.log('Current states:', {
-      isLoading: loadingPhotos[photoId],
-      hasUrl: !!photoUrls[photoId], 
-      hasError: photoErrors[photoId]
-    })
-
     if (loadingPhotos[photoId] || photoUrls[photoId] || photoErrors[photoId]) {
-      console.log(`Skipping photo ${photoId} - already processed`)
+      console.log(`Skipping photo ${photoId} - already processed`);
       return;
     }
 
-    console.log(`Starting photo generation for ${photoId}`)
+    console.log(`Generating photo URL for ${photoId}:`, photoItem);
     setLoadingPhotos(prev => ({ ...prev, [photoId]: true }));
     setPhotoErrors(prev => ({ ...prev, [photoId]: false }));
 
+    // Set timeout for this photo
+    setPhotoTimeout(photoId);
+
     try {
-      // Use the new Places API photo URL generation
-      console.log(`Calling generatePlacePhotoUrl with name: ${photoItem.name}`)
-      const url = generatePlacePhotoUrl(photoItem.name, 800, 600);
-      console.log(`Generated URL for ${photoId}:`, url)
-      
+      // Use the new Places API photo URL generation with smaller dimensions for better performance
+      const url = generatePlacePhotoUrl(photoItem.name, 600, 400);
+      console.log(`Generated photo URL for ${photoId}:`, url);
       if (url) {
         setPhotoUrls(prev => ({ ...prev, [photoId]: url }));
-        setLoadingPhotos(prev => ({ ...prev, [photoId]: false })); // Clear loading immediately after URL is set
-        console.log(`Photo URL set for ${photoId} and loading cleared`)
+        // Note: Loading state will be cleared by handlePhotoLoad when image actually loads
+        // But we should also clear loading state if the image fails to load
       } else {
-        console.error(`No URL generated for ${photoId}`)
+        console.error(`No URL generated for ${photoId}`);
         handlePhotoError(photoId);
       }
     } catch (error) {
@@ -359,41 +345,68 @@ export default function RestaurantRandomizer() {
 
   // Reset states when restaurant changes
   useEffect(() => {
-    console.log('=== RESTAURANT CHANGED USEEFFECT ===')
-    console.log('Current Restaurant:', currentRestaurant?.name)
-    
     if (currentRestaurant) {
-      console.log('Resetting photo states...')
+      console.log('Loading photos for restaurant:', currentRestaurant.name);
       setLoadingPhotos({})
       setPhotoErrors({})
       setPhotoUrls({})
-      
-      console.log('Restaurant photos data:', currentRestaurant.photos)
-      console.log('Photos count:', currentRestaurant.photos?.length || 0)
-      
+      setPhotosToLoad(4) // Reset to initial number of photos
       if (currentRestaurant.photos && currentRestaurant.photos.length > 0) {
-        const photosToLoad = currentRestaurant.photos.slice(0, MAX_PHOTOS_TO_DISPLAY);
-        console.log(`Restaurant has ${currentRestaurant.photos.length} photos, loading ${photosToLoad.length} for display`);
-        console.log('Photos to load:', photosToLoad)
+        const initialPhotos = currentRestaurant.photos.slice(0, 4);
+        console.log(`Loading initial ${initialPhotos.length} photos sequentially to avoid rate limiting`);
         
-        photosToLoad.forEach((photoItem, index) => {
-          const photoId = `${currentRestaurant.id}-${index}`;
-          console.log(`Scheduling photo load for ${photoId} in ${index * 50}ms`, photoItem);
-          
-          // Stagger the getUrl calls slightly to be kinder to the API limits,
-          // even though getUrl itself isn't billed, the underlying image fetch might be.
-          // This also helps prevent React batching issues if many state updates happen "simultaneously".
-          setTimeout(() => {
+        // Load photos sequentially to avoid rate limiting
+        const loadPhotosSequentially = async () => {
+          for (let index = 0; index < initialPhotos.length; index++) {
+            const photoItem = initialPhotos[index];
+            const photoId = `${currentRestaurant.id}-${index}`;
+            
+            // Wait between requests to avoid rate limiting
+            if (index > 0) {
+              await new Promise(resolve => setTimeout(resolve, 500)); // 500ms delay between requests
+            }
+            
             generatePhotoUrl(photoItem, photoId);
-          }, index * 50); // Stagger by 50ms
-        });
+          }
+        };
+        
+        loadPhotosSequentially();
       } else {
-        console.log("Current restaurant has no photos.");
+        console.log('No photos found for restaurant:', currentRestaurant.name);
       }
-    } else {
-      console.log('No current restaurant set')
     }
   }, [currentRestaurant])
+
+  // Load more photos function
+  const loadMorePhotos = () => {
+    if (!currentRestaurant?.photos) return;
+    
+    const currentCount = photosToLoad;
+    const newCount = Math.min(currentCount + 3, Math.min(MAX_PHOTOS_TO_DISPLAY, currentRestaurant.photos.length));
+    
+    if (newCount > currentCount) {
+      const additionalPhotos = currentRestaurant.photos.slice(currentCount, newCount);
+      console.log(`Loading ${additionalPhotos.length} additional photos sequentially`);
+      
+      // Load additional photos sequentially to avoid rate limiting
+      const loadAdditionalPhotosSequentially = async () => {
+        for (let i = 0; i < additionalPhotos.length; i++) {
+          const photoItem = additionalPhotos[i];
+          const photoId = `${currentRestaurant.id}-${currentCount + i}`;
+          
+          // Wait between requests to avoid rate limiting
+          if (i > 0) {
+            await new Promise(resolve => setTimeout(resolve, 500)); // 500ms delay between requests
+          }
+          
+          generatePhotoUrl(photoItem, photoId);
+        }
+      };
+      
+      loadAdditionalPhotosSequentially();
+      setPhotosToLoad(newCount);
+    }
+  }
 
   return (
     <div className="max-w-4xl mx-auto">
@@ -441,14 +454,12 @@ export default function RestaurantRandomizer() {
                         <Carousel
                           opts={{
                             align: "start",
-                            loop: currentRestaurant.photos.slice(0, MAX_PHOTOS_TO_DISPLAY).length > 2, // Loop if enough items
+                            loop: photosToLoad > 2, // Loop if enough items
                           }}
                           className="w-full"
-                          // onSlideChange is not part of Shadcn Carousel, use its API if needed for visiblePhotoIndex
-                          // For Shadcn Carousel, you might need to use its API instance from the ref to get current slide
                         >
                           <CarouselContent>
-                            {currentRestaurant.photos.slice(0, MAX_PHOTOS_TO_DISPLAY).map((photoItem, index) => {
+                            {currentRestaurant.photos.slice(0, photosToLoad).map((photoItem, index) => {
                               const photoId = `${currentRestaurant.id}-${index}`;
                               // The URL is now generated proactively in useEffect or on demand if not yet available
                               // const photoUrl = photoUrls[photoId]; // URL should be available from state
@@ -457,24 +468,31 @@ export default function RestaurantRandomizer() {
                                 <CarouselItem key={photoId} className="basis-1/2 sm:basis-1/3 md:basis-1/4 lg:basis-1/3"> {/* Adjust basis for desired items visible */}
                                   <div className="p-1">
                                     <div className="overflow-hidden rounded-lg relative aspect-[4/3]"> {/* Maintain aspect ratio */}
-                                      {/* Add debug logging for render conditions */}
-                                      {(() => {
-                                        console.log(`=== RENDER CONDITIONS FOR ${photoId} ===`, {
-                                          isLoading: loadingPhotos[photoId],
-                                          hasUrl: !!photoUrls[photoId],
-                                          hasError: photoErrors[photoId],
-                                          url: photoUrls[photoId]
-                                        });
-                                        return null;
-                                      })()}
-                                      
                                       {loadingPhotos[photoId] && ( // Show skeleton if actively loading or URL not yet set
                                         <Skeleton className="absolute inset-0 w-full h-full" />
                                       )}
                                       {photoErrors[photoId] && (
-                                        <div className="absolute inset-0 w-full h-full flex items-center justify-center bg-muted text-muted-foreground">
-                                          <AlertCircle className="h-8 w-8 mr-2" />
-                                          <span>Image failed</span>
+                                        <div className="absolute inset-0 w-full h-full flex flex-col items-center justify-center bg-muted text-muted-foreground">
+                                          <AlertCircle className="h-6 w-6 mb-2" />
+                                          <span className="text-xs text-center">Failed to load</span>
+                                          <Button
+                                            variant="ghost"
+                                            size="sm"
+                                            className="mt-2 text-xs h-6 px-2"
+                                            onClick={() => {
+                                              // Retry loading the photo
+                                              setPhotoErrors(prev => ({ ...prev, [photoId]: false }));
+                                              setLoadingPhotos(prev => ({ ...prev, [photoId]: false }));
+                                              setPhotoUrls(prev => {
+                                                const newPhotoUrls = { ...prev };
+                                                delete newPhotoUrls[photoId];
+                                                return newPhotoUrls;
+                                              });
+                                              setTimeout(() => generatePhotoUrl(photoItem, photoId), 100);
+                                            }}
+                                          >
+                                            Retry
+                                          </Button>
                                         </div>
                                       )}
                                       {!loadingPhotos[photoId] && photoUrls[photoId] && !photoErrors[photoId] && (
@@ -489,7 +507,12 @@ export default function RestaurantRandomizer() {
                                       )}
                                       {/* Fallback if no URL, not loading, and not error (e.g., initial state before useEffect kicks in) */}
                                       {!photoUrls[photoId] && !loadingPhotos[photoId] && !photoErrors[photoId] && (
-                                        <Skeleton className="absolute inset-0 w-full h-full" />
+                                        <div className="absolute inset-0 w-full h-full flex items-center justify-center bg-muted/50 text-muted-foreground">
+                                          <div className="flex flex-col items-center">
+                                            <Utensils className="h-6 w-6 mb-1" />
+                                            <span className="text-xs">Loading...</span>
+                                          </div>
+                                        </div>
                                       )}
                                     </div>
                                   </div>
@@ -497,13 +520,37 @@ export default function RestaurantRandomizer() {
                               );
                             })}
                           </CarouselContent>
-                          {currentRestaurant.photos.slice(0, MAX_PHOTOS_TO_DISPLAY).length > 1 && (
+                          {photosToLoad > 1 && (
                             <>
                               <CarouselPrevious className="absolute left-2 top-1/2 -translate-y-1/2 z-10" />
                               <CarouselNext className="absolute right-2 top-1/2 -translate-y-1/2 z-10" />
                             </>
                           )}
                         </Carousel>
+                        
+                        {/* Load More Photos Button */}
+                        {currentRestaurant.photos.length > photosToLoad && photosToLoad < MAX_PHOTOS_TO_DISPLAY && (
+                          <div className="text-center mt-4">
+                            <Button
+                              variant="outline"
+                              onClick={loadMorePhotos}
+                              className="gap-2"
+                            >
+                              <Import className="h-4 w-4" />
+                              Load More Photos ({Math.min(3, Math.min(MAX_PHOTOS_TO_DISPLAY, currentRestaurant.photos.length) - photosToLoad)} more)
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Show message if no photos available */}
+                    {(!currentRestaurant.photos || currentRestaurant.photos.length === 0) && (
+                      <div className="mb-6 p-6 bg-muted/30 rounded-lg text-center">
+                        <div className="flex items-center justify-center gap-2 text-muted-foreground">
+                          <Utensils className="h-8 w-8" />
+                          <span>No photos available for this restaurant</span>
+                        </div>
                       </div>
                     )}
 
@@ -562,20 +609,11 @@ export default function RestaurantRandomizer() {
                       <Button
                         variant="outline"
                         onClick={() => {
-                          // Detect if user is on mobile device
-                          const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent)
-                          
-                          let mapsUrl
-                          if (isMobile) {
-                            // For mobile devices, use restaurant name and coordinates which work better with mobile apps
-                            const encodedName = encodeURIComponent(currentRestaurant.name)
-                            mapsUrl = `https://www.google.com/maps/search/${encodedName}/@${currentRestaurant.location.lat},${currentRestaurant.location.lng},15z`
-                          } else {
-                            // For desktop, keep using place_id which works perfectly
-                            mapsUrl = `https://www.google.com/maps/place/?q=place_id:${currentRestaurant.placeId}`
-                          }
-                          
-                          window.open(mapsUrl, '_blank')
+                          // Open in Google Maps
+                          window.open(
+                            `https://www.google.com/maps/place/?q=place_id:${currentRestaurant.placeId}`,
+                            '_blank'
+                          )
                         }}
                         className="gap-2"
                       >

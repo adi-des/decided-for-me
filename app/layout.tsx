@@ -4,9 +4,7 @@ import { Inter } from "next/font/google"
 import "./globals.css"
 import { Toaster } from "@/components/ui/toaster"
 import Script from "next/script"
-import { usePathname } from 'next/navigation';
-import { useEffect } from 'react';
-import { pageview } from '../lib/gtag';
+import Analytics from "@/components/analytics";
 
 const inter = Inter({ subsets: ["latin"] })
 
@@ -24,12 +22,6 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode
 }>) {
-  const pathname = usePathname();
-
-  useEffect(() => {
-    pageview(pathname);
-  }, [pathname]);
-
   return (
     <html lang="en" suppressHydrationWarning>
       <Script
@@ -47,6 +39,7 @@ export default function RootLayout({
         `}
       </Script>
       <body className={inter.className}>
+        <Analytics />
         {children}
         <Toaster />
       </body>

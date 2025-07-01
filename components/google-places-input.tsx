@@ -365,7 +365,7 @@ export default function GooglePlacesInput({
                   {suggestion.placePrediction.structuredFormat.mainText.text}
                 </div>
                 <div className="text-xs text-muted-foreground truncate">
-                  {suggestion.placePrediction.structuredFormat.secondaryText.text}
+                  {suggestion.placePrediction.structuredFormat?.secondaryText?.text || ''}
                 </div>
               </div>
             </div>

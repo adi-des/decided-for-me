@@ -50,7 +50,7 @@ export default function Home() {
 
         <div className="text-center mb-10">
           <h1 className="text-5xl font-bold mb-3 bg-clip-text text-transparent bg-gradient-to-r from-primary to-purple-600">
-            Restaurant Randomizer
+            Pick a Restaurant
           </h1>
           <p className="text-muted-foreground text-lg max-w-2xl mx-auto">
             Can't decide where to eat? Let us pick a great restaurant for you so you don't have to think.

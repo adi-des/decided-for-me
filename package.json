@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "@amplitude/analytics-browser": "^2.12.2",
-    "@amplitude/plugin-session-replay-browser": "^1.13.9",
+    "@amplitude/plugin-session-replay-browser": "^1.22.8",
     "@emotion/is-prop-valid": "latest",
     "@googlemaps/js-api-loader": "^1.16.8",
     "@hookform/resolvers": "latest",

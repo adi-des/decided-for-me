@@ -14,9 +14,12 @@ export default function Home() {
   useEffect(() => {
     // Initialize Amplitude only on the client side
     if (typeof window !== 'undefined') {
-      const sessionReplayTracking = sessionReplayPlugin()
-      amplitude.init('ed45b5039631f42d94ae06695ef51797')
+      const sessionReplayTracking = sessionReplayPlugin({
+        sampleRate: 1,
+      })
+      // Per Amplitude docs, install the plugin BEFORE initializing the SDK
       amplitude.add(sessionReplayTracking)
+      amplitude.init('ed45b5039631f42d94ae06695ef51797')
     }
   }, [])
 

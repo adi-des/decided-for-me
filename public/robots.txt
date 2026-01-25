@@ -1,0 +1,21 @@
+# Allow all search engines to crawl and index the website for SEO
+User-agent: *
+Allow: /
+
+# Block all crawlers from accessing API endpoints (prevents API calls from bots)
+User-agent: *
+Disallow: /api/
+
+# Explicitly allow Googlebot to crawl pages for SEO
+User-agent: Googlebot
+Allow: /
+Disallow: /api/
+
+# Allow other major search engines
+User-agent: Bingbot
+Allow: /
+Disallow: /api/
+
+User-agent: Slurp
+Allow: /
+Disallow: /api/

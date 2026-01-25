@@ -1,8 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { cachedApiCall, getCacheTTL } from '@/lib/cache'
 import { getGeocodeCacheKey } from '@/lib/cache-keys'
+import { isBot } from '@/lib/bot-detection'
 
 export async function GET(request: NextRequest) {
+  // Check if request is from a bot
+  const userAgent = request.headers.get('user-agent')
+  if (isBot(userAgent)) {
+    console.log('Blocked geocode API call from bot:', userAgent)
+    return NextResponse.json(
+      { error: 'API access not available for bots' },
+      { status: 403 }
+    )
+  }
+
   try {
     const { searchParams } = new URL(request.url)
     const lat = searchParams.get('lat')

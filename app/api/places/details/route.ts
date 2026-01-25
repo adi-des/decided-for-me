@@ -1,8 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { cachedApiCall, getCacheTTL } from '@/lib/cache'
 import { getPlaceDetailsCacheKey } from '@/lib/cache-keys'
+import { isBot } from '@/lib/bot-detection'
 
 export async function POST(request: NextRequest) {
+  // Check if request is from a bot
+  const userAgent = request.headers.get('user-agent')
+  if (isBot(userAgent)) {
+    console.log('Blocked place details API call from bot:', userAgent)
+    return NextResponse.json(
+      { error: 'API access not available for bots' },
+      { status: 403 }
+    )
+  }
+
   try {
     const body = await request.json()
     const { placeId, sessionToken } = body

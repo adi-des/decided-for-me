@@ -54,7 +54,11 @@ const formSchema = z.object({
   openNow: z.boolean(),
 })
 
-export default function RestaurantRandomizer() {
+interface RestaurantRandomizerProps {
+  onShowDonationModal?: () => void
+}
+
+export default function RestaurantRandomizer({ onShowDonationModal }: RestaurantRandomizerProps) {
   const [currentRestaurant, setCurrentRestaurant] = useState<Restaurant | null>(null)
   const [restaurants, setRestaurants] = useState<Restaurant[]>([])
   const [isLoading, setIsLoading] = useState(false)
@@ -71,7 +75,62 @@ export default function RestaurantRandomizer() {
   const carouselRef = useRef<any>(null) // For Shadcn Carousel API if needed
   const MAX_PHOTOS_TO_DISPLAY = 6;
 
+  // Track button clicks and show donation modal after 2 clicks
+  // Modal will reappear every 2 months even if user has seen it or donated before
+  const trackButtonClick = () => {
+    if (typeof window === 'undefined') return
+
+    const STORAGE_KEY = 'restaurant_randomizer_button_clicks'
+    const MODAL_SHOWN_KEY = 'restaurant_randomizer_donation_modal_shown'
+    const LAST_DONATION_KEY = 'restaurant_randomizer_last_donation'
+    const TWO_MONTHS_MS = 60 * 24 * 60 * 60 * 1000 // 60 days in milliseconds (approximately 2 months)
+
+    const lastModalShown = localStorage.getItem(MODAL_SHOWN_KEY)
+    const lastDonation = localStorage.getItem(LAST_DONATION_KEY)
+    const now = Date.now()
+
+    // Determine the most recent timestamp (either last modal shown or last donation)
+    let lastRelevantTimestamp: number | null = null
+    if (lastModalShown && lastDonation) {
+      // Use the more recent of the two
+      lastRelevantTimestamp = Math.max(
+        parseInt(lastModalShown, 10),
+        parseInt(lastDonation, 10)
+      )
+    } else if (lastModalShown) {
+      lastRelevantTimestamp = parseInt(lastModalShown, 10)
+    } else if (lastDonation) {
+      lastRelevantTimestamp = parseInt(lastDonation, 10)
+    }
+
+    // Check if 2 months have passed since last modal or donation
+    const shouldShowBasedOnTime = !lastRelevantTimestamp || 
+      (now - lastRelevantTimestamp >= TWO_MONTHS_MS)
+
+    // Get current click count
+    const currentCount = parseInt(localStorage.getItem(STORAGE_KEY) || '0', 10)
+    const newCount = currentCount + 1
+
+    // Store new count
+    localStorage.setItem(STORAGE_KEY, newCount.toString())
+
+    // Show modal if count reaches 2 AND 2 months have passed (or never shown before)
+    if (newCount >= 2 && onShowDonationModal && shouldShowBasedOnTime) {
+      // Store current timestamp when showing modal
+      localStorage.setItem(MODAL_SHOWN_KEY, now.toString())
+      // Reset click count so it can trigger again in the future
+      localStorage.setItem(STORAGE_KEY, '0')
+      // Small delay to ensure smooth UX
+      setTimeout(() => {
+        onShowDonationModal()
+      }, 500)
+    }
+  }
+
   const handleTryAnother = () => {
+    // Track button click
+    trackButtonClick()
+    
     setIsLoadingTryAnother(true); // Start loading animation
     
     setTimeout(() => {
@@ -163,6 +222,9 @@ export default function RestaurantRandomizer() {
   }, [form, toast])
 
   async function onSubmit(values: z.infer<typeof formSchema>) {
+    // Track button click
+    trackButtonClick()
+    
     setIsLoading(true)
     try {
       // Log the search query to MongoDB

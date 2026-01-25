@@ -1,6 +1,6 @@
 'use client'
 
-import { Suspense, useEffect } from "react"
+import { Suspense, useEffect, useState } from "react"
 import RestaurantRandomizer from "@/components/restaurant-randomizer"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ThemeProvider } from "@/components/theme-provider"
@@ -9,8 +9,11 @@ import { Button } from "@/components/ui/button"
 import { Heart, LogIn, UserPlus } from "lucide-react"
 import * as amplitude from '@amplitude/analytics-browser'
 import { sessionReplayPlugin } from '@amplitude/plugin-session-replay-browser'
+import DonationModal from "@/components/donation-modal"
 
 export default function Home() {
+  const [donationModalOpen, setDonationModalOpen] = useState(false)
+
   useEffect(() => {
     // Initialize Amplitude only on the client side
     if (typeof window !== 'undefined') {
@@ -20,6 +23,16 @@ export default function Home() {
       // Per Amplitude docs, install the plugin BEFORE initializing the SDK
       amplitude.add(sessionReplayTracking)
       amplitude.init('ed45b5039631f42d94ae06695ef51797')
+    }
+
+    // Check for donation success/cancel in URL params
+    const params = new URLSearchParams(window.location.search)
+    if (params.get('donation') === 'success') {
+      // Store donation timestamp so we know when they last donated
+      const LAST_DONATION_KEY = 'restaurant_randomizer_last_donation'
+      localStorage.setItem(LAST_DONATION_KEY, Date.now().toString())
+      // Clean up URL
+      window.history.replaceState({}, '', window.location.pathname)
     }
   }, [])
 
@@ -42,11 +55,22 @@ export default function Home() {
                 Sign Up
               </a>
             </Button>
-            <Button variant="outline" size="sm" className="gap-2" asChild>
-              <a href="https://forms.gle/AbDhueJGsPnYRfZm7" target="_blank" rel="noopener noreferrer">
-                Provide Feedback
-              </a>
-            </Button>
+            <div className="flex gap-2">
+              <Button 
+                variant="outline" 
+                size="sm" 
+                className="gap-2"
+                onClick={() => setDonationModalOpen(true)}
+              >
+                <Heart className="h-4 w-4" />
+                Donate
+              </Button>
+              <Button variant="outline" size="sm" className="gap-2" asChild>
+                <a href="https://forms.gle/AbDhueJGsPnYRfZm7" target="_blank" rel="noopener noreferrer">
+                  Provide Feedback
+                </a>
+              </Button>
+            </div>
           </div>
           <ModeToggle />
         </div>
@@ -61,8 +85,10 @@ export default function Home() {
         </div>
 
         <Suspense fallback={<Skeleton className="w-full h-[600px] rounded-xl" />}>
-          <RestaurantRandomizer />
+          <RestaurantRandomizer onShowDonationModal={() => setDonationModalOpen(true)} />
         </Suspense>
+
+        <DonationModal open={donationModalOpen} onOpenChange={setDonationModalOpen} />
       </main>
     </ThemeProvider>
   )

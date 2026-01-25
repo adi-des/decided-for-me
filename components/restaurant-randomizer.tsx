@@ -73,7 +73,9 @@ export default function RestaurantRandomizer({ onShowDonationModal }: Restaurant
   const [visiblePhotoIndex, setVisiblePhotoIndex] = useState(0)
   const [photoUrls, setPhotoUrls] = useState<{ [key: string]: string }>({})
   const carouselRef = useRef<any>(null) // For Shadcn Carousel API if needed
-  const MAX_PHOTOS_TO_DISPLAY = 6;
+  const photoRefs = useRef<{ [key: string]: HTMLDivElement | null }>({})
+  const MAX_PHOTOS_TO_DISPLAY = 4; // Reduced from 6 to 4 for cost optimization
+  const INITIAL_PHOTOS_TO_LOAD = 2; // Load first 2 photos immediately, rest lazily
 
   // Track button clicks and show donation modal after 2 clicks
   // Modal will reappear every 2 months even if user has seen it or donated before
@@ -373,7 +375,7 @@ export default function RestaurantRandomizer({ onShowDonationModal }: Restaurant
 
   // Generate URL for a photo using the new Places API
   const generatePhotoUrl = (
-    photoItem: { name: string; widthPx: number; heightPx: number }, // Updated to match new API structure
+    photoItem: { name: string; widthPx: number; heightPx: number; photoUri?: string }, // Updated to include photoUri
     photoId: string
   ) => {
     console.log('=== GENERATE PHOTO URL CALLED ===')
@@ -390,14 +392,23 @@ export default function RestaurantRandomizer({ onShowDonationModal }: Restaurant
       return;
     }
 
+    // Check if photoUri is available - use it directly without API call
+    if (photoItem.photoUri) {
+      console.log(`Using photoUri directly for ${photoId} (no API call needed)`)
+      setPhotoUrls(prev => ({ ...prev, [photoId]: photoItem.photoUri! }));
+      setLoadingPhotos(prev => ({ ...prev, [photoId]: false }));
+      setPhotoErrors(prev => ({ ...prev, [photoId]: false }));
+      return;
+    }
+
     console.log(`Starting photo generation for ${photoId}`)
     setLoadingPhotos(prev => ({ ...prev, [photoId]: true }));
     setPhotoErrors(prev => ({ ...prev, [photoId]: false }));
 
     try {
-      // Use the new Places API photo URL generation
+      // Use the new Places API photo URL generation (reduced resolution for cost optimization)
       console.log(`Calling generatePlacePhotoUrl with name: ${photoItem.name}`)
-      const url = generatePlacePhotoUrl(photoItem.name, 800, 600);
+      const url = generatePlacePhotoUrl(photoItem.name, 400, 300);
       console.log(`Generated URL for ${photoId}:`, url)
       
       if (url) {
@@ -419,7 +430,7 @@ export default function RestaurantRandomizer({ onShowDonationModal }: Restaurant
     setVisiblePhotoIndex(index)
   }
 
-  // Reset states when restaurant changes
+  // Reset states when restaurant changes and load initial photos
   useEffect(() => {
     console.log('=== RESTAURANT CHANGED USEEFFECT ===')
     console.log('Current Restaurant:', currentRestaurant?.name)
@@ -429,22 +440,23 @@ export default function RestaurantRandomizer({ onShowDonationModal }: Restaurant
       setLoadingPhotos({})
       setPhotoErrors({})
       setPhotoUrls({})
+      photoRefs.current = {}
       
       console.log('Restaurant photos data:', currentRestaurant.photos)
       console.log('Photos count:', currentRestaurant.photos?.length || 0)
       
       if (currentRestaurant.photos && currentRestaurant.photos.length > 0) {
-        const photosToLoad = currentRestaurant.photos.slice(0, MAX_PHOTOS_TO_DISPLAY);
-        console.log(`Restaurant has ${currentRestaurant.photos.length} photos, loading ${photosToLoad.length} for display`);
-        console.log('Photos to load:', photosToLoad)
+        const photosToDisplay = currentRestaurant.photos.slice(0, MAX_PHOTOS_TO_DISPLAY);
+        console.log(`Restaurant has ${currentRestaurant.photos.length} photos, displaying ${photosToDisplay.length}`);
         
-        photosToLoad.forEach((photoItem, index) => {
+        // Load first few photos immediately (lazy load the rest)
+        const initialPhotos = photosToDisplay.slice(0, INITIAL_PHOTOS_TO_LOAD);
+        console.log(`Loading ${initialPhotos.length} photos immediately, ${photosToDisplay.length - initialPhotos.length} will load on demand`);
+        
+        initialPhotos.forEach((photoItem, index) => {
           const photoId = `${currentRestaurant.id}-${index}`;
-          console.log(`Scheduling photo load for ${photoId} in ${index * 50}ms`, photoItem);
+          console.log(`Scheduling initial photo load for ${photoId} in ${index * 50}ms`, photoItem);
           
-          // Stagger the getUrl calls slightly to be kinder to the API limits,
-          // even though getUrl itself isn't billed, the underlying image fetch might be.
-          // This also helps prevent React batching issues if many state updates happen "simultaneously".
           setTimeout(() => {
             generatePhotoUrl(photoItem, photoId);
           }, index * 50); // Stagger by 50ms
@@ -456,6 +468,49 @@ export default function RestaurantRandomizer({ onShowDonationModal }: Restaurant
       console.log('No current restaurant set')
     }
   }, [currentRestaurant])
+
+  // Set up Intersection Observer for lazy loading photos
+  useEffect(() => {
+    if (!currentRestaurant || !currentRestaurant.photos) return
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            const photoId = entry.target.getAttribute('data-photo-id')
+            if (photoId) {
+              // Extract index from photoId (format: restaurantId-index)
+              const index = parseInt(photoId.split('-').pop() || '0')
+              const photoItem = currentRestaurant.photos?.[index]
+              
+              if (photoItem && !photoUrls[photoId] && !loadingPhotos[photoId] && !photoErrors[photoId]) {
+                console.log(`Lazy loading photo ${photoId} (index ${index})`)
+                generatePhotoUrl(photoItem, photoId)
+              }
+              
+              // Unobserve once loaded
+              observer.unobserve(entry.target)
+            }
+          }
+        })
+      },
+      {
+        rootMargin: '50px', // Start loading 50px before photo becomes visible
+        threshold: 0.1
+      }
+    )
+
+    // Observe all photo containers
+    Object.values(photoRefs.current).forEach((ref) => {
+      if (ref) {
+        observer.observe(ref)
+      }
+    })
+
+    return () => {
+      observer.disconnect()
+    }
+  }, [currentRestaurant, photoUrls, loadingPhotos, photoErrors])
 
   return (
     <div className="max-w-4xl mx-auto">
@@ -518,18 +573,12 @@ export default function RestaurantRandomizer({ onShowDonationModal }: Restaurant
                               return (
                                 <CarouselItem key={photoId} className="basis-1/2 sm:basis-1/3 md:basis-1/4 lg:basis-1/3"> {/* Adjust basis for desired items visible */}
                                   <div className="p-1">
-                                    <div className="overflow-hidden rounded-lg relative aspect-[4/3]"> {/* Maintain aspect ratio */}
-                                      {/* Add debug logging for render conditions */}
-                                      {(() => {
-                                        console.log(`=== RENDER CONDITIONS FOR ${photoId} ===`, {
-                                          isLoading: loadingPhotos[photoId],
-                                          hasUrl: !!photoUrls[photoId],
-                                          hasError: photoErrors[photoId],
-                                          url: photoUrls[photoId]
-                                        });
-                                        return null;
-                                      })()}
-                                      
+                                    <div 
+                                      ref={(el) => {
+                                        photoRefs.current[photoId] = el
+                                      }}
+                                      data-photo-id={photoId}
+                                      className="overflow-hidden rounded-lg relative aspect-[4/3]"> {/* Maintain aspect ratio */}
                                       {loadingPhotos[photoId] && ( // Show skeleton if actively loading or URL not yet set
                                         <Skeleton className="absolute inset-0 w-full h-full" />
                                       )}

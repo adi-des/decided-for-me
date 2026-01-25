@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { cachedApiCall, getCacheTTL } from '@/lib/cache'
+import { getPlaceDetailsCacheKey } from '@/lib/cache-keys'
 
 export async function POST(request: NextRequest) {
   try {
@@ -22,32 +24,40 @@ export async function POST(request: NextRequest) {
 
     console.log('Getting place details for:', { placeId, sessionToken })
 
-    // Call the new Google Places API Place Details endpoint
-    const response = await fetch(`https://places.googleapis.com/v1/places/${placeId}`, {
-      method: 'GET',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Goog-Api-Key': apiKey,
-        'X-Goog-FieldMask': 'id,formattedAddress,location,displayName'
-      }
-    })
+    // Use cached API call with 7-day TTL
+    const cacheKey = getPlaceDetailsCacheKey(placeId)
+    const data = await cachedApiCall(
+      cacheKey,
+      async () => {
+        // Call the new Google Places API Place Details endpoint
+        const response = await fetch(`https://places.googleapis.com/v1/places/${placeId}`, {
+          method: 'GET',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Goog-Api-Key': apiKey,
+            'X-Goog-FieldMask': 'id,formattedAddress,location,displayName'
+          }
+        })
 
-    if (!response.ok) {
-      const errorText = await response.text()
-      console.error('Google Places Details API error:', {
-        status: response.status,
-        statusText: response.statusText,
-        error: errorText
-      })
-      
-      return NextResponse.json(
-        { error: `Google Places Details API error: ${response.statusText} - ${errorText}` },
-        { status: response.status }
-      )
-    }
+        if (!response.ok) {
+          const errorText = await response.text()
+          console.error('Google Places Details API error:', {
+            status: response.status,
+            statusText: response.statusText,
+            error: errorText
+          })
+          
+          throw new Error(`Google Places Details API error: ${response.statusText} - ${errorText}`)
+        }
 
-    const data = await response.json()
-    console.log('Google Places Details API success for place:', data.displayName?.text || placeId)
+        const result = await response.json()
+        console.log('Google Places Details API success for place:', result.displayName?.text || placeId)
+        return result
+      },
+      getCacheTTL('details'),
+      ['place-details', `place-${placeId}`]
+    )
+
     return NextResponse.json(data)
 
   } catch (error) {

@@ -122,12 +122,32 @@ export default function GooglePlacesInput({
     }
   }, [value])
 
-  // Debounced autocomplete function
+  // Debounced autocomplete function with client-side caching
   const debouncedAutocomplete = useCallback(async (query: string) => {
     if (query.length < 7) {
       setSuggestions([])
       setShowSuggestions(false)
       return
+    }
+    
+    // Check client-side cache first
+    const cacheKey = `autocomplete_${query}_${userCountry || 'none'}_${userLocation ? `${userLocation.lat.toFixed(2)}_${userLocation.lng.toFixed(2)}` : 'none'}`
+    const cached = typeof window !== 'undefined' ? sessionStorage.getItem(cacheKey) : null
+    
+    if (cached) {
+      try {
+        const cachedData = JSON.parse(cached)
+        const { suggestions: cachedSuggestions, expiry } = cachedData
+        if (Date.now() < expiry) {
+          console.log('Using cached autocomplete results')
+          setSuggestions(cachedSuggestions || [])
+          setShowSuggestions((cachedSuggestions?.length || 0) > 0)
+          setSelectedIndex(-1)
+          return
+        }
+      } catch (e) {
+        // Invalid cache, continue to API call
+      }
     }
     
     setIsLoading(true)
@@ -178,6 +198,20 @@ export default function GooglePlacesInput({
           }
 
       const data: AutocompleteResponse = await response.json()
+      
+      // Cache the results in sessionStorage (1 hour TTL)
+      if (typeof window !== 'undefined' && data.suggestions) {
+        try {
+          const cacheData = {
+            suggestions: data.suggestions,
+            expiry: Date.now() + (60 * 60 * 1000) // 1 hour
+          }
+          sessionStorage.setItem(cacheKey, JSON.stringify(cacheData))
+        } catch (e) {
+          // sessionStorage might be full, ignore
+        }
+      }
+      
       setSuggestions(data.suggestions || [])
       setShowSuggestions(data.suggestions?.length > 0)
       setSelectedIndex(-1)
@@ -201,10 +235,10 @@ export default function GooglePlacesInput({
       clearTimeout(debounceTimeoutRef.current)
   }
   
-    // Set new timeout for debounced search
+    // Set new timeout for debounced search (increased to 500ms for better cost optimization)
     debounceTimeoutRef.current = setTimeout(() => {
       debouncedAutocomplete(newValue)
-    }, 300) // 300ms debounce
+    }, 500) // 500ms debounce
   }
 
   // Get place details when user selects a suggestion

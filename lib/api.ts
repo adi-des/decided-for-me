@@ -107,7 +107,60 @@ export interface FetchRestaurantsParams {
   openNow?: boolean
 }
 
+/**
+ * Generate a consistent cache key from search parameters for localStorage
+ */
+function generateSearchCacheKey(params: FetchRestaurantsParams): string {
+  // Normalize parameters for consistent cache keys
+  const normalizedParams = {
+    query: params.query.toLowerCase().trim(),
+    lat: params.userLocation?.lat?.toFixed(4) || 'none',
+    lng: params.userLocation?.lng?.toFixed(4) || 'none',
+    radius: params.radius || 'none',
+    cuisine: params.cuisine || 'all',
+    priceLevel: Array.isArray(params.priceLevel) 
+      ? params.priceLevel.sort().join(',') 
+      : (params.priceLevel || 'all'),
+    rating: params.rating || 0,
+    openNow: params.openNow || false
+  }
+  
+  // Create a hash-like key from normalized parameters
+  // Use btoa for browser-compatible base64 encoding
+  const keyString = JSON.stringify(normalizedParams)
+  const base64Key = typeof window !== 'undefined' 
+    ? btoa(keyString) 
+    : Buffer.from(keyString).toString('base64')
+  return `restaurant_search:${base64Key}`
+}
+
 export async function fetchRestaurants(params: FetchRestaurantsParams): Promise<Restaurant[]> {
+  // Check localStorage cache first (24-hour TTL)
+  const cacheKey = generateSearchCacheKey(params)
+  const CACHE_TTL_MS = 24 * 60 * 60 * 1000 // 24 hours
+  
+  if (typeof window !== 'undefined') {
+    try {
+      const cachedData = localStorage.getItem(cacheKey)
+      if (cachedData) {
+        const parsed = JSON.parse(cachedData)
+        const { data, expiry, searchParams } = parsed
+        
+        // Check if cache is still valid
+        if (expiry && Date.now() < expiry) {
+          console.log('Using cached restaurant search results', { cacheKey, searchParams })
+          return data as Restaurant[]
+        } else {
+          // Cache expired, remove it
+          localStorage.removeItem(cacheKey)
+        }
+      }
+    } catch (error) {
+      // localStorage might be disabled, full, or corrupted - continue to API call
+      console.warn('Failed to read from localStorage cache, continuing with API call:', error)
+    }
+  }
+
   try {
     // Modify the text query based on cuisine preference
     let textQuery = params.query
@@ -210,7 +263,7 @@ export async function fetchRestaurants(params: FetchRestaurantsParams): Promise<
 
         // Enhanced photo data logging
         if (place.photos && place.photos.length > 0) {
-          const photosToUse = place.photos.slice(0, 6)
+          const photosToUse = place.photos.slice(0, 4) // Reduced to 4 for cost optimization
           console.log(`Photos for ${place.displayName?.text}: ${place.photos.length} available, using ${photosToUse.length}`)
           photosToUse.forEach((photo: any, photoIndex: number) => {
             console.log(`  Photo ${photoIndex}:`, {
@@ -261,7 +314,12 @@ export async function fetchRestaurants(params: FetchRestaurantsParams): Promise<
           cuisine,
           priceLevel: numericPriceLevel,
           priceRange,
-          photos: (place.photos || []).slice(0, 6), // Limit to 6 photos for cost efficiency
+          photos: (place.photos || []).slice(0, 4).map((photo: any) => ({
+            name: photo.name,
+            widthPx: photo.widthPx,
+            heightPx: photo.heightPx,
+            photoUri: photo.photoUri // Preserve photoUri if available
+          })), // Limit to 4 photos and preserve photoUri for cost optimization
           reviews: place.reviews || [],
           phone: place.nationalPhoneNumber || place.internationalPhoneNumber,
           phoneNumber: place.nationalPhoneNumber || place.internationalPhoneNumber,
@@ -290,6 +348,23 @@ export async function fetchRestaurants(params: FetchRestaurantsParams): Promise<
       })
 
     console.log(`Processed ${restaurants.length} restaurants (no client-side filtering needed)`)
+    
+    // Cache the results in localStorage (24-hour TTL)
+    if (typeof window !== 'undefined') {
+      try {
+        const cacheData = {
+          data: restaurants,
+          expiry: Date.now() + CACHE_TTL_MS,
+          searchParams: params // Store for debugging
+        }
+        localStorage.setItem(cacheKey, JSON.stringify(cacheData))
+        console.log('Cached restaurant search results', { cacheKey, restaurantCount: restaurants.length })
+      } catch (error) {
+        // localStorage might be full or disabled - log but don't fail
+        console.warn('Failed to cache restaurant search results in localStorage:', error)
+      }
+    }
+    
     return restaurants
   } catch (error) {
     console.error('Error fetching restaurants:', error)

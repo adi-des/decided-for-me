@@ -8,20 +8,19 @@ export const loader = new Loader({
 })
 
 // Geocoding function to convert coordinates to address
+// Uses server-side API route for caching benefits
 export async function getAddressFromCoordinates(lat: number, lng: number): Promise<string | null> {
   try {
-    const google = await loader.load()
-    const geocoder = new google.maps.Geocoder()
+    // Call our server-side API route which has caching
+    const response = await fetch(`/api/geocode?lat=${lat}&lng=${lng}`)
     
-    const response = await geocoder.geocode({
-      location: { lat, lng }
-    })
-    
-    if (response.results && response.results.length > 0) {
-      return response.results[0].formatted_address
+    if (!response.ok) {
+      console.error("Geocoding API error:", response.statusText)
+      return null
     }
     
-    return null
+    const data = await response.json()
+    return data.address || null
   } catch (error) {
     console.error("Error geocoding coordinates:", error)
     return null

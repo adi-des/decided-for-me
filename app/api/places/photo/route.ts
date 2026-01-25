@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { cachedApiCall, getCacheTTL } from '@/lib/cache'
+import { getPhotoCacheKey } from '@/lib/cache-keys'
 
 export async function GET(request: NextRequest) {
   try {
@@ -30,50 +32,60 @@ export async function GET(request: NextRequest) {
       )
     }
 
-    // Use the new Google Places API photo endpoint
-    const photoUrl = `https://places.googleapis.com/v1/${photoName}/media?maxWidthPx=${maxWidth}&maxHeightPx=${maxHeight}&key=${apiKey}`
-    console.log('Google API URL being called:', photoUrl)
+    // Generate cache key
+    const cacheKey = getPhotoCacheKey(photoName, parseInt(maxWidth), parseInt(maxHeight))
 
-    // Fetch the photo and stream it back
-    console.log('Making request to Google Places Photo API...')
-    const response = await fetch(photoUrl)
-    
-    console.log('Google API Response Status:', response.status)
-    console.log('Google API Response Headers:', Object.fromEntries(response.headers.entries()))
-    
-    if (!response.ok) {
-      console.error('Google Places Photo API error:', response.statusText)
-      console.error('Response status:', response.status)
-      
-      // Try to get more error details
-      let errorText = ''
-      try {
-        errorText = await response.text()
-        console.error('Google API Error Body:', errorText)
-      } catch (e) {
-        console.error('Could not read error response body')
-      }
-      
-      return NextResponse.json(
-        { error: `Photo fetch failed: ${response.statusText}`, details: errorText },
-        { status: response.status }
-      )
-    }
+    // Use cached API call with 90-day TTL
+    const imageData = await cachedApiCall(
+      cacheKey,
+      async () => {
+        // Use the new Google Places API photo endpoint
+        const photoUrl = `https://places.googleapis.com/v1/${photoName}/media?maxWidthPx=${maxWidth}&maxHeightPx=${maxHeight}&key=${apiKey}`
+        console.log('Google API URL being called:', photoUrl)
 
-    // Get the image data and content type
-    console.log('Successfully received response from Google, processing image data...')
-    const imageData = await response.arrayBuffer()
-    const contentType = response.headers.get('content-type') || 'image/jpeg'
-    
-    console.log('Image data size:', imageData.byteLength, 'bytes')
-    console.log('Content type:', contentType)
+        // Fetch the photo
+        console.log('Making request to Google Places Photo API...')
+        const response = await fetch(photoUrl)
+        
+        console.log('Google API Response Status:', response.status)
+        
+        if (!response.ok) {
+          console.error('Google Places Photo API error:', response.statusText)
+          console.error('Response status:', response.status)
+          
+          // Try to get more error details
+          let errorText = ''
+          try {
+            errorText = await response.text()
+            console.error('Google API Error Body:', errorText)
+          } catch (e) {
+            console.error('Could not read error response body')
+          }
+          
+          throw new Error(`Photo fetch failed: ${response.statusText} - ${errorText}`)
+        }
+
+        // Get the image data and content type
+        console.log('Successfully received response from Google, processing image data...')
+        const data = await response.arrayBuffer()
+        const contentType = response.headers.get('content-type') || 'image/jpeg'
+        
+        console.log('Image data size:', data.byteLength, 'bytes')
+        console.log('Content type:', contentType)
+
+        // Return both the image data and content type
+        return { data, contentType }
+      },
+      getCacheTTL('photo'),
+      ['place-photo', `photo-${photoName}`]
+    )
 
     // Return the image with proper headers
     console.log('Returning image data to client')
-    return new NextResponse(imageData, {
+    return new NextResponse(imageData.data, {
       headers: {
-        'Content-Type': contentType,
-        'Cache-Control': 'public, max-age=31536000', // Cache for 1 year
+        'Content-Type': imageData.contentType,
+        'Cache-Control': 'public, max-age=31536000', // Cache for 1 year in browser
       }
     })
 

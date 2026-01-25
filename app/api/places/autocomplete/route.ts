@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { cachedApiCall, generateCacheKey, getCacheTTL } from '@/lib/cache'
+import { getAutocompleteCacheKey } from '@/lib/cache-keys'
 
 export async function POST(request: NextRequest) {
   try {
@@ -13,67 +15,81 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Build the request for the new Google Places API (Autocomplete)
-    const autocompleteRequest: any = {
-      input: input,
-    }
-
-    // Add optional parameters
-    if (sessionToken) {
-      autocompleteRequest.sessionToken = sessionToken
-    }
-    if (locationBias) {
-      autocompleteRequest.locationBias = locationBias
-    }
-    if (includedPrimaryTypes) {
-      autocompleteRequest.includedPrimaryTypes = includedPrimaryTypes
-    }
-    if (languageCode) {
-      autocompleteRequest.languageCode = languageCode
-    }
-    if (regionCode) {
-      autocompleteRequest.regionCode = regionCode
-    }
-
-    console.log('Making autocomplete request to Google Places API with:', {
-      url: 'https://places.googleapis.com/v1/places:autocomplete',
-      input: input,
-      regionCode: regionCode,
-      hasLocationBias: !!locationBias,
-      sessionToken: sessionToken,
-      apiKeyLength: apiKey.length
+    // Generate cache key (exclude sessionToken from cache key for better cache hits)
+    const cacheKey = getAutocompleteCacheKey({
+      input,
+      regionCode,
+      locationBias,
     })
 
-    // Call the new Google Places API Autocomplete endpoint
-    const response = await fetch('https://places.googleapis.com/v1/places:autocomplete', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Goog-Api-Key': apiKey,
+    // Use cached API call with 24-hour TTL
+    const data = await cachedApiCall(
+      cacheKey,
+      async () => {
+        // Build the request for the new Google Places API (Autocomplete)
+        const autocompleteRequest: any = {
+          input: input,
+        }
+
+        // Add optional parameters
+        if (sessionToken) {
+          autocompleteRequest.sessionToken = sessionToken
+        }
+        if (locationBias) {
+          autocompleteRequest.locationBias = locationBias
+        }
+        if (includedPrimaryTypes) {
+          autocompleteRequest.includedPrimaryTypes = includedPrimaryTypes
+        }
+        if (languageCode) {
+          autocompleteRequest.languageCode = languageCode
+        }
+        if (regionCode) {
+          autocompleteRequest.regionCode = regionCode
+        }
+
+        console.log('Making autocomplete request to Google Places API with:', {
+          url: 'https://places.googleapis.com/v1/places:autocomplete',
+          input: input,
+          regionCode: regionCode,
+          hasLocationBias: !!locationBias,
+          sessionToken: sessionToken,
+          apiKeyLength: apiKey.length
+        })
+
+        // Call the new Google Places API Autocomplete endpoint
+        const response = await fetch('https://places.googleapis.com/v1/places:autocomplete', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Goog-Api-Key': apiKey,
+          },
+          body: JSON.stringify(autocompleteRequest)
+        })
+
+        if (!response.ok) {
+          const errorText = await response.text()
+          console.error('Google Places Autocomplete API error:', {
+            status: response.status,
+            statusText: response.statusText,
+            error: errorText
+          })
+          
+          throw new Error(`Google Places Autocomplete API error: ${response.statusText} - ${errorText}`)
+        }
+
+        const result = await response.json()
+        console.log('Google Places Autocomplete API success:', {
+          foundSuggestions: result.suggestions?.length || 0,
+          regionCode: regionCode,
+          hasLocationBias: !!locationBias
+        })
+        return result
       },
-      body: JSON.stringify(autocompleteRequest)
-    })
+      getCacheTTL('autocomplete'),
+      ['autocomplete']
+    )
 
-    if (!response.ok) {
-      const errorText = await response.text()
-      console.error('Google Places Autocomplete API error:', {
-        status: response.status,
-        statusText: response.statusText,
-        error: errorText
-      })
-      
-      return NextResponse.json(
-        { error: `Google Places Autocomplete API error: ${response.statusText} - ${errorText}` },
-        { status: response.status }
-      )
-    }
-
-    const data = await response.json()
-    console.log('Google Places Autocomplete API success:', {
-      foundSuggestions: data.suggestions?.length || 0,
-      regionCode: regionCode,
-      hasLocationBias: !!locationBias
-    })
     return NextResponse.json(data)
 
   } catch (error) {

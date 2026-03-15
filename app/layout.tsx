@@ -14,7 +14,8 @@ export const metadata: Metadata = {
   generator: 'v0.dev',
   icons: {
     icon: '/favicon.ico',
-  }
+  },
+  robots: "noindex",
 }
 
 export default function RootLayout({

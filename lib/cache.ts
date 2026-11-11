@@ -7,6 +7,19 @@ interface CacheEntry<T> {
 const cache = new Map<string, CacheEntry<any>>()
 const pendingRequests = new Map<string, Promise<any>>()
 
+// Upper bound so a flood of distinct requests cannot grow memory without limit.
+const MAX_CACHE_ENTRIES = 1000
+
+function setCacheEntry<T>(key: string, entry: CacheEntry<T>) {
+  cache.delete(key) // re-insert so the newest entries sit at the end
+  cache.set(key, entry)
+  while (cache.size > MAX_CACHE_ENTRIES) {
+    const oldest = cache.keys().next().value
+    if (oldest === undefined) break
+    cache.delete(oldest)
+  }
+}
+
 // Clean up expired cache entries periodically
 if (typeof global !== 'undefined') {
   setInterval(() => {
@@ -54,7 +67,8 @@ export function getCacheTTL(type: 'autocomplete' | 'details' | 'search' | 'photo
         }
         return 60 * 60 // 1 hour
       case 'photo':
-        return 90 * 24 * 60 * 60 // 90 days
+        // We cache Google's photo URL, which is short-lived, not the image.
+        return 30 * 60 // 30 minutes
       case 'geocode':
         return 30 * 24 * 60 * 60 // 30 days
       default:
@@ -92,7 +106,7 @@ export async function cachedApiCall<T>(
   console.log(`[Cache] Cache miss for key: ${cacheKey}, calling API`)
   const requestPromise = apiCall().then((result) => {
     // Cache the result
-    cache.set(cacheKey, {
+    setCacheEntry(cacheKey, {
       data: result,
       expiry: Date.now() + ttlMs
     })

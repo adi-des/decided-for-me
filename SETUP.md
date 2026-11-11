@@ -25,11 +25,13 @@ Make sure the following APIs are enabled in your Google Cloud project:
 
 ### Step 3: Set Environment Variable
 
-Create a `.env.local` file in your project root:
+Copy `.env.example` to `.env.local` in your project root and fill in the values:
 
 ```bash
-NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=your_actual_api_key_here
+GOOGLE_MAPS_API_KEY=your_actual_api_key_here
 ```
+
+**Never prefix the key with `NEXT_PUBLIC_`.** Next.js copies `NEXT_PUBLIC_` values into the JavaScript sent to every browser, where anyone can read the key and spend against your billing account. Only the server reads this key: the browser talks to the app's own `/api` routes, never to Google directly.
 
 ### Step 4: Set up Billing
 
@@ -39,16 +41,16 @@ The New Google Places API requires billing to be enabled:
 2. Add a payment method
 3. Enable billing for your project
 
-### Step 5: Optional - Restrict Your API Key
+### Step 5: Restrict Your API Key and Cap Spending
 
-For production, restrict your API key:
+The key is used from the server, so "HTTP referrers" restrictions do not apply (server requests send no referrer and would be rejected). Instead:
 
-1. Go to "APIs & Services" > "Credentials"
-2. Click on your API key
-3. Under "Application restrictions", choose "HTTP referrers"
-4. Add your domain (e.g., `yourdomain.com/*`)
-5. Under "API restrictions", select "Restrict key"
-6. Choose only the APIs you enabled above
+1. Go to "APIs & Services" > "Credentials" and click on your API key
+2. Under "API restrictions", select "Restrict key" and choose only **Places API (New)** and **Geocoding API**
+3. Under "APIs & Services" > each enabled API > "Quotas", set a per-day request cap you are comfortable paying for
+4. Under "Billing" > "Budgets & alerts", add a monthly budget with email alerts
+
+The app's API routes also rate limit each visitor, but that limit is per server instance; the Google quotas above are the hard ceiling.
 
 ## Testing
 

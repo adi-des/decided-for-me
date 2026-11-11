@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback, useRef } from "react"
 import { Input } from "@/components/ui/input"
 import { MapPin, Loader2, X } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { newSessionToken, type AutocompleteRequest } from "@/lib/places-requests"
 
 interface Suggestion {
   placePrediction: {
@@ -63,8 +64,7 @@ export default function GooglePlacesInput({
 
   // Generate a session token for billing optimization
   useEffect(() => {
-    const token = `session_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
-    setSessionToken(token)
+    setSessionToken(newSessionToken())
   }, [])
 
   // Detect user's country and location on component mount
@@ -153,37 +153,13 @@ export default function GooglePlacesInput({
     setIsLoading(true)
     
     try {
-      // Build request with country and location restrictions
-      const requestBody: any = {
+      // The server adds the place types, language and the 50km bias radius
+      const requestBody: AutocompleteRequest = {
         input: query,
-        sessionToken: sessionToken,
-        includedPrimaryTypes: ['geocode', 'establishment'], // Include both addresses and businesses
-        languageCode: 'en',
+        sessionToken: sessionToken || undefined,
+        regionCode: userCountry ? userCountry.toUpperCase() : undefined,
+        bias: userLocation ?? undefined, // bias toward the user's position
       }
-
-      // Add country restriction if available
-      if (userCountry) {
-        requestBody.regionCode = userCountry.toUpperCase()
-      }
-
-      // Add location bias if available (bias toward user's current location)
-      if (userLocation) {
-        requestBody.locationBias = {
-          circle: {
-            center: {
-              latitude: userLocation.lat,
-              longitude: userLocation.lng
-            },
-            radius: 50000 // 50km radius for local bias
-          }
-        }
-      }
-
-      console.log('Autocomplete request with restrictions:', {
-        input: query,
-        regionCode: requestBody.regionCode,
-        hasLocationBias: !!requestBody.locationBias
-      })
 
       const response = await fetch('/api/places/autocomplete', {
         method: 'POST',
@@ -251,7 +227,7 @@ export default function GooglePlacesInput({
         },
         body: JSON.stringify({
           placeId: placeId,
-          sessionToken: sessionToken, // Use the same session token
+          sessionToken: sessionToken || undefined, // Same token: this call closes the session
         })
       })
 
@@ -286,8 +262,7 @@ export default function GooglePlacesInput({
     getPlaceDetails(suggestion.placePrediction.placeId)
     
     // Generate new session token for next search
-    const newToken = `session_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
-    setSessionToken(newToken)
+    setSessionToken(newSessionToken())
   }
 
   // Handle keyboard navigation

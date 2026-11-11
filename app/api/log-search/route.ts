@@ -1,28 +1,42 @@
 import { NextResponse } from "next/server"
-import { MongoClient } from "mongodb"
+import { z } from "zod"
+import { getDb } from "@/lib/server/mongodb"
+import { guardRequest } from "@/lib/server/request-guard"
 
-const uri = process.env.MONGODB_URI || "mongodb://localhost:27017"
-const client = new MongoClient(uri)
+// Only these fields are stored; anything else in the body is dropped.
+const logSearchSchema = z.object({
+  maxDistance: z.number().min(0).max(50),
+  minRating: z.number().min(0).max(5),
+  foodType: z.enum(["any", "asian", "western"]),
+  priceRange: z.array(z.number().int().min(1).max(4)).max(4),
+  openNow: z.boolean(),
+})
 
 export async function POST(request: Request) {
+  const refused = guardRequest(request, "log-search", 20)
+  if (refused) return refused
+
+  let body: unknown
   try {
-    const body = await request.json()
-    // Optionally validate body here
+    body = await request.json()
+  } catch {
+    return NextResponse.json({ message: "Invalid search log" }, { status: 400 })
+  }
 
-    await client.connect()
-    const database = client.db("restaurant-randomizer")
-    const searchQueries = database.collection("SearchQuery")
+  const parsed = logSearchSchema.safeParse(body)
+  if (!parsed.success) {
+    return NextResponse.json({ message: "Invalid search log" }, { status: 400 })
+  }
 
-    await searchQueries.insertOne({
-      ...body,
+  try {
+    const db = await getDb()
+    await db.collection("SearchQuery").insertOne({
+      ...parsed.data,
       createdAt: new Date(),
     })
-
     return NextResponse.json({ message: "Logged search query" }, { status: 201 })
   } catch (error) {
     console.error("Log search error:", error)
-    return NextResponse.json({ message: "Failed to log search" }, { status: 400 })
-  } finally {
-    await client.close()
+    return NextResponse.json({ message: "Failed to log search" }, { status: 500 })
   }
-} 
+}

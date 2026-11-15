@@ -1,112 +1,71 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { cachedApiCall, getCacheTTL } from '@/lib/cache'
 import { getPhotoCacheKey } from '@/lib/cache-keys'
-import { isBot } from '@/lib/bot-detection'
+import { photoRequestSchema } from '@/lib/places-requests'
+import { getGoogleApiKey } from '@/lib/server/google'
+import { guardRequest } from '@/lib/server/request-guard'
 
+// Asks Google for a photo's own short-lived URL and redirects the browser to
+// it, so image bytes never pass through (or sit in the memory of) this server.
 export async function GET(request: NextRequest) {
-  // Check if request is from a bot
-  const userAgent = request.headers.get('user-agent')
-  if (isBot(userAgent)) {
-    console.log('Blocked photo API call from bot:', userAgent)
-    return NextResponse.json(
-      { error: 'API access not available for bots' },
-      { status: 403 }
-    )
+  const refused = guardRequest(request, 'places-photo', 60)
+  if (refused) return refused
+
+  const { searchParams } = new URL(request.url)
+  const parsed = photoRequestSchema.safeParse({
+    photoName: searchParams.get('photoName') ?? undefined,
+    maxWidth: searchParams.get('maxWidth') ?? undefined,
+    maxHeight: searchParams.get('maxHeight') ?? undefined,
+  })
+  if (!parsed.success) {
+    return NextResponse.json({ error: 'Invalid photo request' }, { status: 400 })
   }
+
+  const apiKey = getGoogleApiKey()
+  if (!apiKey) {
+    console.error('GOOGLE_MAPS_API_KEY is not set')
+    return NextResponse.json({ error: 'Photos are not configured' }, { status: 500 })
+  }
+
+  const { photoName, maxWidth, maxHeight } = parsed.data
 
   try {
-    const { searchParams } = new URL(request.url)
-    const photoName = searchParams.get('photoName')
-    const maxWidth = searchParams.get('maxWidth') || '400'
-    const maxHeight = searchParams.get('maxHeight') || '400'
-
-    console.log('=== PHOTO API REQUEST ===')
-    console.log('Photo Name:', photoName)
-    console.log('Max Width:', maxWidth)
-    console.log('Max Height:', maxHeight)
-    console.log('Full URL:', request.url)
-
-    if (!photoName) {
-      console.error('ERROR: photoName parameter is missing')
-      return NextResponse.json(
-        { error: 'photoName parameter is required' },
-        { status: 400 }
-      )
-    }
-
-    const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY
-    if (!apiKey) {
-      console.error('ERROR: Google Maps API key not configured')
-      return NextResponse.json(
-        { error: 'Google Maps API key not configured' },
-        { status: 500 }
-      )
-    }
-
-    // Generate cache key
-    const cacheKey = getPhotoCacheKey(photoName, parseInt(maxWidth), parseInt(maxHeight))
-
-    // Use cached API call with 90-day TTL
-    const imageData = await cachedApiCall(
-      cacheKey,
+    const photoUri = await cachedApiCall(
+      getPhotoCacheKey(photoName, maxWidth, maxHeight),
       async () => {
-        // Use the new Google Places API photo endpoint
-        const photoUrl = `https://places.googleapis.com/v1/${photoName}/media?maxWidthPx=${maxWidth}&maxHeightPx=${maxHeight}&key=${apiKey}`
-        console.log('Google API URL being called:', photoUrl)
+        const query = new URLSearchParams({
+          maxWidthPx: String(maxWidth),
+          maxHeightPx: String(maxHeight),
+          skipHttpRedirect: 'true',
+        })
+        // photoName is validated above, so this can only address a Places photo.
+        // The key goes in a header so it never appears in a URL or a log line.
+        const response = await fetch(`https://places.googleapis.com/v1/${photoName}/media?${query}`, {
+          headers: { 'X-Goog-Api-Key': apiKey },
+        })
 
-        // Fetch the photo
-        console.log('Making request to Google Places Photo API...')
-        const response = await fetch(photoUrl)
-        
-        console.log('Google API Response Status:', response.status)
-        
         if (!response.ok) {
-          console.error('Google Places Photo API error:', response.statusText)
-          console.error('Response status:', response.status)
-          
-          // Try to get more error details
-          let errorText = ''
-          try {
-            errorText = await response.text()
-            console.error('Google API Error Body:', errorText)
-          } catch (e) {
-            console.error('Could not read error response body')
-          }
-          
-          throw new Error(`Photo fetch failed: ${response.statusText} - ${errorText}`)
+          const errorText = await response.text()
+          throw new Error(`Google Place Photo failed: ${response.status} ${errorText}`)
         }
 
-        // Get the image data and content type
-        console.log('Successfully received response from Google, processing image data...')
-        const data = await response.arrayBuffer()
-        const contentType = response.headers.get('content-type') || 'image/jpeg'
-        
-        console.log('Image data size:', data.byteLength, 'bytes')
-        console.log('Content type:', contentType)
-
-        // Return both the image data and content type
-        return { data, contentType }
+        const data = await response.json()
+        if (typeof data.photoUri !== 'string' || !data.photoUri.startsWith('https://')) {
+          throw new Error('Google Place Photo response had no usable photoUri')
+        }
+        return data.photoUri as string
       },
       getCacheTTL('photo'),
-      ['place-photo', `photo-${photoName}`]
+      ['place-photo']
     )
 
-    // Return the image with proper headers
-    console.log('Returning image data to client')
-    return new NextResponse(imageData.data, {
-      headers: {
-        'Content-Type': imageData.contentType,
-        'Cache-Control': 'public, max-age=31536000', // Cache for 1 year in browser
-      }
+    return NextResponse.redirect(photoUri, {
+      status: 302,
+      // Google's photo URLs are short-lived, so keep this well under their lifetime.
+      headers: { 'Cache-Control': 'private, max-age=1800' },
     })
-
   } catch (error) {
-    console.error('=== PHOTO API ERROR ===')
-    console.error('Photo API error:', error)
-    console.error('Error stack:', error instanceof Error ? error.stack : 'No stack trace')
-    return NextResponse.json(
-      { error: 'Internal server error', details: error instanceof Error ? error.message : 'Unknown error' },
-      { status: 500 }
-    )
+    console.error('Place photo API error:', error instanceof Error ? error.message : error)
+    return NextResponse.json({ error: 'Photo unavailable' }, { status: 502 })
   }
-} 
+}

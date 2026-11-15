@@ -1,26 +1,27 @@
 import { NextResponse } from "next/server"
-import { MongoClient } from "mongodb"
 import { z } from "zod"
+import { getDb } from "@/lib/server/mongodb"
+import { guardRequest } from "@/lib/server/request-guard"
 
 // Define validation schema
 const signupSchema = z.object({
-  name: z.string().min(2),
-  email: z.string().email(),
+  name: z.string().trim().min(2).max(100),
+  email: z.string().trim().email().max(254),
 })
 
-// MongoDB connection URI
-const uri = process.env.MONGODB_URI || "mongodb://localhost:27017"
-const client = new MongoClient(uri)
-
 export async function POST(request: Request) {
-  try {
-    const body = await request.json()
-    const validatedData = signupSchema.parse(body)
+  const refused = guardRequest(request, "signup", 5)
+  if (refused) return refused
 
-    // Connect to MongoDB
-    await client.connect()
-    const database = client.db("restaurant-randomizer")
-    const users = database.collection("users")
+  let validatedData: z.infer<typeof signupSchema>
+  try {
+    validatedData = signupSchema.parse(await request.json())
+  } catch {
+    return NextResponse.json({ message: "Invalid sign-up details" }, { status: 400 })
+  }
+
+  try {
+    const users = (await getDb()).collection("users")
 
     // Check if user already exists
     const existingUser = await users.findOne({ email: validatedData.email })
@@ -46,10 +47,7 @@ export async function POST(request: Request) {
     console.error("Signup error:", error)
     return NextResponse.json(
       { message: "Failed to sign up user" },
-      { status: 400 }
+      { status: 500 }
     )
-  } finally {
-    // Close MongoDB connection
-    await client.close()
   }
-} 
+}

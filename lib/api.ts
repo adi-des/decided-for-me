@@ -1,4 +1,5 @@
-import { getCoordinatesFromAddress, calculateDistance } from './google-maps'
+import { calculateDistance } from './google-maps'
+import type { SearchRequest } from './places-requests'
 
 // Helper function to convert Google Places API price level strings to numbers
 function convertPriceLevelToNumber(priceLevel: string | undefined): number | undefined {
@@ -65,19 +66,6 @@ export interface Restaurant {
     heightPx: number
     photoUri?: string
   }>
-  reviews: Array<{
-    name: string
-    rating: number
-    text: {
-      text: string
-      languageCode: string
-    }
-    authorAttribution: {
-      displayName: string
-      photoUri: string
-    }
-    relativePublishTimeDescription: string
-  }>
   phone?: string
   phoneNumber?: string
   website?: string
@@ -95,32 +83,31 @@ export interface Restaurant {
 }
 
 export interface FetchRestaurantsParams {
-  query: string
-  userLocation?: {
+  location: string
+  userLocation: {
     lat: number
     lng: number
   }
-  radius?: number
-  cuisine?: string
-  priceLevel?: string | number[]
-  rating?: number
-  openNow?: boolean
+  radius: number // meters
+  cuisine: SearchRequest['cuisine']
+  priceLevels: number[] // 1 ($) to 4 ($$$$)
+  rating: number
+  openNow: boolean
 }
 
 /**
  * Generate a consistent cache key from search parameters for localStorage
  */
 function generateSearchCacheKey(params: FetchRestaurantsParams): string {
-  // Normalize parameters for consistent cache keys
+  // Normalize parameters for consistent cache keys (same shape as before the
+  // request format changed, so existing cache entries still match)
   const normalizedParams = {
-    query: params.query.toLowerCase().trim(),
-    lat: params.userLocation?.lat?.toFixed(4) || 'none',
-    lng: params.userLocation?.lng?.toFixed(4) || 'none',
+    query: `restaurants in ${params.location}`.toLowerCase().trim(),
+    lat: params.userLocation.lat.toFixed(4),
+    lng: params.userLocation.lng.toFixed(4),
     radius: params.radius || 'none',
     cuisine: params.cuisine || 'all',
-    priceLevel: Array.isArray(params.priceLevel) 
-      ? params.priceLevel.sort().join(',') 
-      : (params.priceLevel || 'all'),
+    priceLevel: [...params.priceLevels].sort().join(','),
     rating: params.rating || 0,
     openNow: params.openNow || false
   }
@@ -162,64 +149,18 @@ export async function fetchRestaurants(params: FetchRestaurantsParams): Promise<
   }
 
   try {
-    // Modify the text query based on cuisine preference
-    let textQuery = params.query
-    if (params.cuisine && params.cuisine !== 'all') {
-      if (params.cuisine === 'asian') {
-        textQuery = `Asian restaurants in ${params.query.replace('restaurants in ', '')}`
-      } else if (params.cuisine === 'western') {
-        textQuery = `Western European restaurants in ${params.query.replace('restaurants in ', '')}`
-      }
+    // Send only the user's choices; the server validates them and builds the
+    // Google request (query text, field mask, page size) itself.
+    const searchRequest: SearchRequest = {
+      location: params.location,
+      lat: params.userLocation.lat,
+      lng: params.userLocation.lng,
+      radiusMeters: params.radius,
+      cuisine: params.cuisine,
+      priceLevels: params.priceLevels,
+      minRating: params.rating,
+      openNow: params.openNow,
     }
-
-    // Build the search request using Google Places API's built-in filtering
-    const searchRequest: any = {
-      textQuery: textQuery,
-      maxResultCount: 20,
-      includedType: 'restaurant', // Fixed: singular not plural
-      locationBias: params.userLocation ? {
-        circle: {
-          center: {
-            latitude: params.userLocation.lat,
-            longitude: params.userLocation.lng
-          },
-          radius: params.radius || 10000
-        }
-      } : undefined
-    }
-
-    // Use API's built-in price level filtering
-    if (params.priceLevel && params.priceLevel !== 'all') {
-      if (Array.isArray(params.priceLevel)) {
-        const priceLevelMap: { [key: number]: string } = {
-          1: 'PRICE_LEVEL_INEXPENSIVE',
-          2: 'PRICE_LEVEL_MODERATE', 
-          3: 'PRICE_LEVEL_EXPENSIVE',
-          4: 'PRICE_LEVEL_VERY_EXPENSIVE'
-        }
-        searchRequest.priceLevels = params.priceLevel.map(level => priceLevelMap[level]).filter(Boolean)
-      } else {
-        const priceLevelMap: { [key: string]: string } = {
-          '1': 'PRICE_LEVEL_INEXPENSIVE',
-          '2': 'PRICE_LEVEL_MODERATE',
-          '3': 'PRICE_LEVEL_EXPENSIVE', 
-          '4': 'PRICE_LEVEL_VERY_EXPENSIVE'
-        }
-        searchRequest.priceLevels = [priceLevelMap[params.priceLevel]].filter(Boolean)
-      }
-    }
-
-    // Use API's built-in rating filtering
-    if (params.rating && params.rating > 0) {
-      searchRequest.minRating = params.rating
-    }
-
-    // Use API's built-in open now filtering
-    if (params.openNow) {
-      searchRequest.openNow = params.openNow
-    }
-
-    console.log('Making request to Places API with simplified filtering:', searchRequest)
 
     // Call the new Google Places API via our server endpoint
     const response = await fetch('/api/places/search', {
@@ -320,7 +261,6 @@ export async function fetchRestaurants(params: FetchRestaurantsParams): Promise<
             heightPx: photo.heightPx,
             photoUri: photo.photoUri // Preserve photoUri if available
           })), // Limit to 4 photos and preserve photoUri for cost optimization
-          reviews: place.reviews || [],
           phone: place.nationalPhoneNumber || place.internationalPhoneNumber,
           phoneNumber: place.nationalPhoneNumber || place.internationalPhoneNumber,
           website: place.websiteUri,

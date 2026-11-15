@@ -241,26 +241,12 @@ export default function RestaurantRandomizer({ onShowDonationModal }: Restaurant
           openNow: values.openNow,
         }),
       })
-      // Map form values to the new API parameter structure
-      const searchQuery = `restaurants in ${values.location}`
-      
-      // Convert foodType to cuisine
-      let cuisine = 'all'
-      if (values.foodType === 'asian') {
-        cuisine = 'asian'
-      } else if (values.foodType === 'western') {
-        cuisine = 'western'
-      }
-
-      // Convert priceRange array to pass all selected price levels
-      const priceLevel = values.priceRange.length > 0 ? values.priceRange : 'all'
-
       const results = await fetchRestaurants({
-        query: searchQuery,
+        location: values.location,
         userLocation,
-        radius: values.maxDistance * 1000, // Convert km to meters
-        cuisine,
-        priceLevel,
+        radius: Math.round(values.maxDistance * 1000), // Convert km to meters
+        cuisine: values.foodType === 'any' ? 'all' : values.foodType,
+        priceLevels: values.priceRange,
         rating: values.minRating,
         openNow: values.openNow,
       })

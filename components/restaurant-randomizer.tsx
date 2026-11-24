@@ -74,6 +74,10 @@ export default function RestaurantRandomizer({ onShowDonationModal }: Restaurant
   const [photoUrls, setPhotoUrls] = useState<{ [key: string]: string }>({})
   const carouselRef = useRef<any>(null) // For Shadcn Carousel API if needed
   const photoRefs = useRef<{ [key: string]: HTMLDivElement | null }>({})
+  // The results render as the first item of the layout grid, so the grid's top edge is where they start
+  const resultsTopRef = useRef<HTMLDivElement>(null)
+  // Bumped after each successful search; the effect below then brings the results into view
+  const [scrollToResultsRequest, setScrollToResultsRequest] = useState(0)
   const MAX_PHOTOS_TO_DISPLAY = 4; // Reduced from 6 to 4 for cost optimization
   const INITIAL_PHOTOS_TO_LOAD = 2; // Load first 2 photos immediately, rest lazily
 
@@ -254,6 +258,9 @@ export default function RestaurantRandomizer({ onShowDonationModal }: Restaurant
       setRestaurants(results)
       getRandomRestaurant(results)
       setShowResults(true)
+      if (results.length > 0) {
+        setScrollToResultsRequest((n) => n + 1)
+      }
 
       toast({
         title: "Restaurants found!",
@@ -455,6 +462,21 @@ export default function RestaurantRandomizer({ onShowDonationModal }: Restaurant
     }
   }, [currentRestaurant])
 
+  // On single-column layouts (phones, tablets) the results sit above the search form, so they
+  // appear off-screen after the user scrolls down to tap "Find Restaurant". Bring them into view.
+  useEffect(() => {
+    if (scrollToResultsRequest === 0) return
+    const resultsTop = resultsTopRef.current
+    if (!resultsTop) return
+
+    // Leave the page alone when the results already start on screen (e.g. the two-column desktop layout)
+    const { top } = resultsTop.getBoundingClientRect()
+    if (top >= 0 && top < window.innerHeight) return
+
+    const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    resultsTop.scrollIntoView({ behavior: prefersReducedMotion ? "auto" : "smooth", block: "start" })
+  }, [scrollToResultsRequest])
+
   // Set up Intersection Observer for lazy loading photos
   useEffect(() => {
     if (!currentRestaurant || !currentRestaurant.photos) return
@@ -500,7 +522,10 @@ export default function RestaurantRandomizer({ onShowDonationModal }: Restaurant
 
   return (
     <div className="max-w-4xl mx-auto">
-      <div className={`grid gap-6 ${showResults ? "md:grid-cols-1 lg:grid-cols-2" : "grid-cols-1"}`}>
+      <div
+        ref={resultsTopRef}
+        className={`grid scroll-mt-4 gap-6 ${showResults ? "md:grid-cols-1 lg:grid-cols-2" : "grid-cols-1"}`}
+      >
         
         {/* Moved show results, 255-400 was right at the end after the motion.div */}
         {showResults && (
@@ -648,16 +673,21 @@ export default function RestaurantRandomizer({ onShowDonationModal }: Restaurant
                     </div>
                   </CardContent>
 
-                  <CardFooter className="flex justify-between border-t bg-muted/30 p-4">
-                    <div className="flex gap-2">
-                      <Button variant="outline" onClick={handleTryAnother} className="gap-2" disabled={isLoadingTryAnother}>
-                          <>
-                            <RefreshCw className="h-4 w-4" />
-                            Try Another
-                          </>
-                      </Button>
+                  <CardFooter className="border-t bg-muted/30 p-4">
+                    {/* Stacked full-width on phones, side by side from sm up */}
+                    <div className="grid w-full grid-cols-1 gap-3 sm:grid-cols-2">
                       <Button
                         variant="outline"
+                        size="lg"
+                        onClick={handleTryAnother}
+                        disabled={isLoadingTryAnother}
+                        className="h-12 px-4 text-base font-semibold border-2 border-primary/40 text-primary hover:bg-primary/10 hover:text-primary [&_svg]:size-5"
+                      >
+                        <RefreshCw />
+                        Try Another
+                      </Button>
+                      <Button
+                        size="lg"
                         onClick={() => {
                           // Detect if user is on mobile device
                           const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent)
@@ -674,9 +704,9 @@ export default function RestaurantRandomizer({ onShowDonationModal }: Restaurant
                           
                           window.open(mapsUrl, '_blank')
                         }}
-                        className="gap-2"
+                        className="h-12 px-4 text-base font-semibold shadow-md [&_svg]:size-5"
                       >
-                        <ExternalLink className="h-4 w-4" />
+                        <ExternalLink />
                         Open in Maps
                       </Button>
                     </div>

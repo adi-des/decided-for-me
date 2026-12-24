@@ -32,7 +32,7 @@ import { Input } from "@/components/ui/input"
 import { Slider } from "@/components/ui/slider"
 import { Badge } from "@/components/ui/badge"
 import { Separator } from "@/components/ui/separator"
-import { motion, AnimatePresence } from "framer-motion"
+import { motion, AnimatePresence, MotionConfig } from "framer-motion"
 import { useToast } from "@/components/ui/use-toast"
 import { fetchRestaurants, type Restaurant, generatePlacePhotoUrl } from "@/lib/api"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -56,6 +56,27 @@ const formSchema = z.object({
 
 interface RestaurantRandomizerProps {
   onShowDonationModal?: () => void
+}
+
+// Today's line from Google's opening hours ("Saturday: 11 AM – 10 PM"), without the day name.
+// Google lists the days Monday first; match by English day name and fall back to that order.
+function getTodaysHours(restaurant: Restaurant): string | null {
+  const days = restaurant.openingHours?.weekdayDescriptions
+  if (!days || days.length !== 7) return null
+  const now = new Date()
+  const todayName = now.toLocaleDateString("en-US", { weekday: "long" })
+  const line = days.find((day) => day.startsWith(`${todayName}:`)) ?? days[(now.getDay() + 6) % 7]
+  return line.replace(/^[^:]+:\s*/, "")
+}
+
+function getMapsUrl(restaurant: Restaurant): string {
+  // On phones a name + coordinates search opens the Maps app more reliably; desktop uses the exact place ID
+  const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent)
+  if (isMobile) {
+    const encodedName = encodeURIComponent(restaurant.name)
+    return `https://www.google.com/maps/search/${encodedName}/@${restaurant.location.lat},${restaurant.location.lng},15z`
+  }
+  return `https://www.google.com/maps/place/?q=place_id:${restaurant.placeId}`
 }
 
 export default function RestaurantRandomizer({ onShowDonationModal }: RestaurantRandomizerProps) {
@@ -255,17 +276,24 @@ export default function RestaurantRandomizer({ onShowDonationModal }: Restaurant
         openNow: values.openNow,
       })
 
+      if (results.length === 0) {
+        // Hide any earlier pick (it came from different filters) and keep the user at the form to adjust
+        setRestaurants([])
+        setCurrentRestaurant(null)
+        setShowResults(false)
+        toast({
+          title: "No restaurants matched",
+          description: "Try a larger distance, a lower minimum rating, or more price ranges.",
+          variant: "destructive",
+        })
+        return
+      }
+
+      // No "found" toast here: the result card itself is the confirmation, and on phones a toast covers its title
       setRestaurants(results)
       getRandomRestaurant(results)
       setShowResults(true)
-      if (results.length > 0) {
-        setScrollToResultsRequest((n) => n + 1)
-      }
-
-      toast({
-        title: "Restaurants found!",
-        description: `Found ${results.length} restaurants matching your criteria.`,
-      })
+      setScrollToResultsRequest((n) => n + 1)
     } catch (error) {
       console.error("Error fetching restaurants:", error)
       toast({
@@ -337,14 +365,6 @@ export default function RestaurantRandomizer({ onShowDonationModal }: Restaurant
 
     // Get a new recommendation
     getRandomRestaurant()
-  }
-
-  const renderPriceRange = (range: number[]) => {
-    return range.map((price) => (
-      <Badge key={price} variant="outline" className="mr-1">
-        {Array(price).fill("$").join("")}
-      </Badge>
-    ))
   }
 
   // Function to handle photo loading
@@ -521,6 +541,8 @@ export default function RestaurantRandomizer({ onShowDonationModal }: Restaurant
   }, [currentRestaurant, photoUrls, loadingPhotos, photoErrors])
 
   return (
+    // Drop the slide/scale part of animations for people who ask their OS for reduced motion
+    <MotionConfig reducedMotion="user">
     <div className="max-w-4xl mx-auto">
       <div
         ref={resultsTopRef}
@@ -550,17 +572,25 @@ export default function RestaurantRandomizer({ onShowDonationModal }: Restaurant
                   )}
                   
                   <CardHeader className="bg-muted/50">
-                    <CardTitle className="text-2xl font-bold">{currentRestaurant.name}</CardTitle>
-                    <div className="flex items-center gap-2 mt-1">
+                    <h2 className="text-2xl font-bold leading-tight tracking-tight text-balance">
+                      {currentRestaurant.name}
+                    </h2>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                       <Badge variant="secondary" className="bg-primary/10">
                         {currentRestaurant.cuisine}
                       </Badge>
-                      <div className="flex items-center gap-1 text-yellow-400">
-                        <Star className="h-4 w-4 fill-yellow-400" />
-                        <span>{currentRestaurant.rating}</span>
-                        <span className="text-muted-foreground">({currentRestaurant.reviewCount})</span>
+                      {/* Star stays yellow as decoration; the number uses body text color, since yellow text fails contrast on light backgrounds */}
+                      <div className="flex items-center gap-1 text-sm">
+                        <Star className="h-4 w-4 fill-yellow-400 text-yellow-400" aria-hidden="true" />
+                        <span className="font-semibold">{currentRestaurant.rating}</span>
+                        <span className="text-muted-foreground">({currentRestaurant.reviewCount} reviews)</span>
                       </div>
                     </div>
+                    {restaurants.length > 1 && (
+                      <p className="text-sm text-muted-foreground">
+                        Picked at random from {restaurants.length} matches
+                      </p>
+                    )}
                   </CardHeader>
 
                   <CardContent className="pt-4">
@@ -638,8 +668,8 @@ export default function RestaurantRandomizer({ onShowDonationModal }: Restaurant
                           <p className="text-sm font-medium">Distance</p>
                           <p className="text-sm text-muted-foreground">
                             {typeof currentRestaurant.distance === "number"
-                              ? `${currentRestaurant.distance.toFixed(1)} KMs away`
-                              : "N/A"}
+                              ? `${currentRestaurant.distance.toFixed(1)} km away`
+                              : "Not available"}
                           </p>
                         </div>
                       </div>
@@ -648,8 +678,10 @@ export default function RestaurantRandomizer({ onShowDonationModal }: Restaurant
                           <DollarSign className="h-4 w-4 text-primary" />
                         </Badge>
                         <div>
-                          <p className="text-sm font-medium">Price Range</p>
-                          <div className="flex">{renderPriceRange(currentRestaurant.priceRange)}</div>
+                          <p className="text-sm font-medium">Price</p>
+                          <p className="text-sm text-muted-foreground">
+                            {currentRestaurant.priceLevel ? "$".repeat(currentRestaurant.priceLevel) : "Not listed"}
+                          </p>
                         </div>
                       </div>
                       <div className="flex items-center gap-2">
@@ -657,8 +689,8 @@ export default function RestaurantRandomizer({ onShowDonationModal }: Restaurant
                           <Clock className="h-4 w-4 text-primary" />
                         </Badge>
                         <div>
-                          <p className="text-sm font-medium">Hours</p>
-                          <p className="text-sm text-muted-foreground">{currentRestaurant.hours}</p>
+                          <p className="text-sm font-medium">Hours today</p>
+                          <p className="text-sm text-muted-foreground">{getTodaysHours(currentRestaurant) ?? "Not listed"}</p>
                         </div>
                       </div>
                       <div className="flex items-center gap-2">
@@ -667,7 +699,17 @@ export default function RestaurantRandomizer({ onShowDonationModal }: Restaurant
                         </Badge>
                         <div>
                           <p className="text-sm font-medium">Contact</p>
-                          <p className="text-sm text-muted-foreground">{currentRestaurant.phone}</p>
+                          {currentRestaurant.phone ? (
+                            // Tap to call on phones; the padding/negative margin grows the tap area without moving the layout
+                            <a
+                              href={`tel:${currentRestaurant.phone.replace(/[^\d+]/g, "")}`}
+                              className="-my-2 inline-block whitespace-nowrap py-2 text-sm text-primary underline-offset-4 hover:underline"
+                            >
+                              {currentRestaurant.phone}
+                            </a>
+                          ) : (
+                            <p className="text-sm text-muted-foreground">Not listed</p>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -683,31 +725,15 @@ export default function RestaurantRandomizer({ onShowDonationModal }: Restaurant
                         disabled={isLoadingTryAnother}
                         className="h-12 px-4 text-base font-semibold border-2 border-primary/40 text-primary hover:bg-primary/10 hover:text-primary [&_svg]:size-5"
                       >
-                        <RefreshCw />
+                        <RefreshCw aria-hidden="true" />
                         Try Another
                       </Button>
-                      <Button
-                        size="lg"
-                        onClick={() => {
-                          // Detect if user is on mobile device
-                          const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent)
-                          
-                          let mapsUrl
-                          if (isMobile) {
-                            // For mobile devices, use restaurant name and coordinates which work better with mobile apps
-                            const encodedName = encodeURIComponent(currentRestaurant.name)
-                            mapsUrl = `https://www.google.com/maps/search/${encodedName}/@${currentRestaurant.location.lat},${currentRestaurant.location.lng},15z`
-                          } else {
-                            // For desktop, keep using place_id which works perfectly
-                            mapsUrl = `https://www.google.com/maps/place/?q=place_id:${currentRestaurant.placeId}`
-                          }
-                          
-                          window.open(mapsUrl, '_blank')
-                        }}
-                        className="h-12 px-4 text-base font-semibold shadow-md [&_svg]:size-5"
-                      >
-                        <ExternalLink />
-                        Open in Maps
+                      {/* A real link, so it can also be long-pressed to copy or share */}
+                      <Button asChild size="lg" className="h-12 px-4 text-base font-semibold shadow-md [&_svg]:size-5">
+                        <a href={getMapsUrl(currentRestaurant)} target="_blank" rel="noopener noreferrer">
+                          <ExternalLink aria-hidden="true" />
+                          Open in Maps
+                        </a>
                       </Button>
                     </div>
                     {/* <div className="flex gap-2">
@@ -730,35 +756,15 @@ export default function RestaurantRandomizer({ onShowDonationModal }: Restaurant
                   </CardFooter>
                 </Card>
               </motion.div>
-            ) : (
-              <motion.div
-                key="no-results"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                className="flex flex-col gap-6"
-              >
-                <Card className="flex flex-col items-center justify-center h-full p-8">
-                  <CardHeader>
-                    <CardTitle className="text-center">Looking for restaurants...</CardTitle>
-                    <CardDescription className="text-center">
-                      Please wait while we find restaurants that match your criteria
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent>
-                    <div className="flex justify-center">
-                      <RefreshCw className="h-20 w-20 text-muted-foreground animate-spin" />
-                    </div>
-                  </CardContent>
-                </Card>
-              </motion.div>
-            )}
+            ) : null}
           </AnimatePresence>
         )}
 
-        <motion.div 
-          initial={{ opacity: 0, y: 20 }} 
-          animate={{ opacity: 1, y: 0 }} 
+        {/* initial={false}: render the form fully visible in the server HTML instead of fading it in after
+            hydration, so it shows up immediately on slow phones */}
+        <motion.div
+          initial={false}
+          animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5 }}
           className={showResults ? "" : "max-w-xl mx-auto w-full"}
         >
@@ -787,11 +793,14 @@ export default function RestaurantRandomizer({ onShowDonationModal }: Restaurant
                               onPlaceSelect={(place) => {
                                 setUserLocation({ lat: place.lat, lng: place.lng })
                               }}
+                              className="h-11"
                             />
                             <Button
                               type="button"
                               size="icon"
                               variant="outline"
+                              aria-label="Use my current location"
+                              title="Use my current location"
                               onClick={() => {
                                 if (navigator.geolocation) {
                                   // Show a loading state
@@ -867,9 +876,9 @@ export default function RestaurantRandomizer({ onShowDonationModal }: Restaurant
                                   })
                                 }
                               }}
-                              className="flex-shrink-0 hover:bg-primary/10 hover:text-primary"
+                              className="h-11 w-11 flex-shrink-0 hover:bg-primary/10 hover:text-primary"
                             >
-                              <Locate className="h-4 w-4" />
+                              <Locate className="h-4 w-4" aria-hidden="true" />
                             </Button>
                           </div>
                         </FormControl>
@@ -886,7 +895,7 @@ export default function RestaurantRandomizer({ onShowDonationModal }: Restaurant
                       <FormItem>
                         <div className="flex justify-between items-center">
                           <FormLabel>Maximum Distance</FormLabel>
-                          <span className="text-sm font-medium text-primary">{field.value} KMs</span>
+                          <span className="text-sm font-medium text-primary">{field.value} km</span>
                         </div>
                         <FormControl>
                           <Slider
@@ -943,6 +952,7 @@ export default function RestaurantRandomizer({ onShowDonationModal }: Restaurant
                             <Button
                               type="button"
                               variant={field.value === "any" ? "default" : "outline"}
+                              aria-pressed={field.value === "any"}
                               onClick={() => field.onChange("any")}
                               className="flex flex-col items-center gap-2 h-auto py-3"
                             >
@@ -951,6 +961,7 @@ export default function RestaurantRandomizer({ onShowDonationModal }: Restaurant
                             <Button
                               type="button"
                               variant={field.value === "asian" ? "default" : "outline"}
+                              aria-pressed={field.value === "asian"}
                               onClick={() => field.onChange("asian")}
                               className="flex flex-col items-center gap-2 h-auto py-3"
                             >
@@ -959,6 +970,7 @@ export default function RestaurantRandomizer({ onShowDonationModal }: Restaurant
                             <Button
                               type="button"
                               variant={field.value === "western" ? "default" : "outline"}
+                              aria-pressed={field.value === "western"}
                               onClick={() => field.onChange("western")}
                               className="flex flex-col items-center gap-2 h-auto py-3"
                             >
@@ -995,7 +1007,8 @@ export default function RestaurantRandomizer({ onShowDonationModal }: Restaurant
                                     field.onChange(newValue)
                                   }
                                 }}
-                                className={`flex-1 ${field.value.includes(price) ? "shadow-md" : ""}`}
+                                aria-pressed={field.value.includes(price)}
+                                className={`h-11 flex-1 ${field.value.includes(price) ? "shadow-md" : ""}`}
                               >
                                 {Array(price).fill("$").join("")}
                               </Button>
@@ -1029,16 +1042,20 @@ export default function RestaurantRandomizer({ onShowDonationModal }: Restaurant
                     )}
                   />
 
-                  <Button type="submit" className="w-full relative overflow-hidden group" disabled={isLoading}>
+                  <Button
+                    type="submit"
+                    className="group relative h-12 w-full overflow-hidden text-base font-semibold shadow-md [&_svg]:size-5"
+                    disabled={isLoading}
+                  >
                     <span className="relative z-10 flex items-center justify-center gap-2">
                       {isLoading ? (
                         <>
-                          <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
-                          Finding restaurants...
+                          <RefreshCw className="animate-spin" aria-hidden="true" />
+                          Finding restaurants…
                         </>
                       ) : (
                         <>
-                          <Utensils className="mr-2 h-4 w-4" />
+                          <Utensils aria-hidden="true" />
                           Find Restaurant
                         </>
                       )}
@@ -1054,6 +1071,7 @@ export default function RestaurantRandomizer({ onShowDonationModal }: Restaurant
         {/* where the old showResults was */}
       </div>
     </div>
+    </MotionConfig>
   )
 }
 

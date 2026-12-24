@@ -49,26 +49,27 @@ export default function Home() {
 
   return (
     <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
-      <main className="min-h-screen bg-gradient-to-b from-background to-muted/50 py-10 px-4 md:px-6">
-        <div className="container mx-auto max-w-6xl">
+      <main className="min-h-dvh bg-gradient-to-b from-background to-muted/50 py-6 px-4 sm:py-10 md:px-6">
+        {/* Same width as the content below, so the buttons line up with the cards' edges */}
+        <div className="mx-auto max-w-4xl">
           <div className="flex justify-between items-center mb-4">
-            {/* Donate button on the left */}
-            <Button 
-              variant="outline" 
-              size="sm" 
-              className="gap-2"
+            {/* Donate button on the left; 44px tall on phones for an easy tap */}
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-11 gap-2 sm:h-9"
               onClick={() => setDonationModalOpen(true)}
             >
-              <Heart className="h-4 w-4" />
+              <Heart className="h-4 w-4" aria-hidden="true" />
               Donate
             </Button>
-            
+
             {/* Dropdown menu on the right */}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="sm" className="gap-1">
+                <Button variant="outline" size="sm" className="h-11 gap-1 sm:h-9">
                   Settings
-                  <ChevronDown className="h-3 w-3" />
+                  <ChevronDown className="h-3 w-3" aria-hidden="true" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
@@ -116,11 +117,11 @@ export default function Home() {
           </div>
         </div>
 
-        <div className="text-center mb-10">
-          <h1 className="text-5xl font-bold mb-3 bg-clip-text text-transparent bg-gradient-to-r from-primary to-purple-600">
+        <div className="text-center mb-8 sm:mb-10">
+          <h1 className="text-4xl sm:text-5xl font-bold mb-3 text-balance bg-clip-text text-transparent bg-gradient-to-r from-primary to-purple-600">
             Pick a Restaurant
           </h1>
-          <p className="text-muted-foreground text-lg max-w-2xl mx-auto">
+          <p className="text-muted-foreground text-base sm:text-lg max-w-2xl mx-auto text-balance">
             Can't decide where to eat? Let us pick a great restaurant for you so you don't have to think.
           </p>
         </div>

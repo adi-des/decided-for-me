@@ -333,7 +333,7 @@ export default function GooglePlacesInput({
           placeholder={userCountry ? `${placeholder} (${userCountry.toUpperCase()})` : placeholder}
           className={cn(
             "pl-10",
-            inputValue && "pr-8",
+            inputValue && "pr-10",
             className
           )}
         autoComplete="off"
@@ -345,10 +345,11 @@ export default function GooglePlacesInput({
         <button 
           type="button"
           onClick={handleClear}
-          className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-          aria-label="Clear input"
+          // 36px tap area around the 16px icon, so it's easy to hit on a phone
+          className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          aria-label="Clear location"
         >
-          <X className="h-4 w-4" />
+          <X className="h-4 w-4" aria-hidden="true" />
         </button>
       )}
         </div>
